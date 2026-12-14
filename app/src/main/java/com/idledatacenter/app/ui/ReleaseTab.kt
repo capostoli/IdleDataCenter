@@ -75,6 +75,11 @@ fun ReleaseTab(ui: UiState, onShip: () -> Unit) {
             Panel {
                 FactRow("Ready to claim", "+${prestige.pendingLabel} citations", Palette.Violet)
                 FactRow("Bonus after shipping", prestige.bonusAfterLabel, Palette.Text)
+                FactRow(
+                    "All output after shipping",
+                    prestige.multiplierLabel,
+                    if (prestige.recommended) Palette.Teal else Palette.Text,
+                )
                 FactRow("Lifetime parameters", prestige.lifetimeLabel, Palette.Text)
                 FactRow("Models shipped", prestige.modelsShipped.toString(), Palette.Text)
                 Spacer(Modifier.height(10.dp))
@@ -91,6 +96,20 @@ fun ReleaseTab(ui: UiState, onShip: () -> Unit) {
                     fontSize = 12.sp,
                 )
             }
+        }
+
+        if (prestige.canShip) item(key = "advice") {
+            Text(
+                text = if (prestige.recommended) {
+                    "Good time to ship: your next lab will produce ${prestige.multiplierLabel} as much."
+                } else {
+                    "Most labs keep training until shipping would at least double their output."
+                },
+                color = if (prestige.recommended) Palette.Teal else Palette.TextDim,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
 
         item(key = "ship") {
@@ -126,8 +145,8 @@ fun ReleaseTab(ui: UiState, onShip: () -> Unit) {
             title = { Text("Ship the model?") },
             text = {
                 Text(
-                    "You will gain ${prestige.pendingLabel} citations (bonus becomes ${prestige.bonusAfterLabel}) " +
-                        "and your lab starts over with a single laptop.",
+                    "You will gain ${prestige.pendingLabel} citations (bonus becomes ${prestige.bonusAfterLabel}, " +
+                        "${prestige.multiplierLabel} output) and your lab starts over with a single laptop.",
                 )
             },
             confirmButton = {

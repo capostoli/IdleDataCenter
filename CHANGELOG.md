@@ -1,0 +1,34 @@
+# Changelog
+
+Improvements are numbered in the order they were made. Each round was played on an Android
+emulator before it was committed.
+
+## Round 1: bugs, clarity and pacing
+
+1. **Balance simulator.** `BalanceTest` plays the game with a model of an engaged player (who takes
+   a moment to re-tap each bar) and prints a pacing timeline, so balance changes are measured
+   rather than guessed.
+2. **Prestige curve.** Citations now grow with the cube root of lifetime parameters instead of the
+   square root of a much larger number. Shipping first becomes worth doubling your output after
+   about 30 minutes instead of about 2 hours, and later runs stay 15 to 30 minutes long instead of
+   collapsing to a few minutes each.
+3. **"Build" in ×10 or ×100 mode** silently bought 10 or 100 units. The button now says
+   "Build ×10".
+4. **Income readout** counted only automated compute, so it read "+0 / sec" for the whole opening.
+   It now includes runs you are tapping, and says "Tap your compute to start training" when idle.
+5. **Clock-rollback exploit.** Turning the device clock back and then forward could pay the same
+   offline hours twice. The last-seen time no longer moves backward.
+6. **Milestone feedback.** Crossing an ownership milestone now shows a banner and plays a sound,
+   and the label reads "speed ×2 at 50" instead of the ambiguous "next ×2 at 50".
+7. **Lab-wide bonus made visible.** Owning 25 of every kind of compute doubles all output, but
+   nothing in the game said so. A card now tracks progress toward it.
+8. **When to ship.** The Release tab shows how much larger output would be after shipping and
+   advises waiting until it at least doubles. The tab's badge now lights up at that point rather
+   than at the first citation.
+9. **Backup save.** Every save keeps the previous one, and loading falls back to it if the main
+   save is unreadable.
+10. **No more layout jumps.** The buy-amount selector used to appear above the list, pushing every
+    card down under your finger. It is now a single "BUY ×1" chip in the header that cycles
+    ×1 → ×10 → ×100 → MAX, shown on the Lab once you own 10 of something.
+11. **Opening hint.** The paragraph of instructions (which also shifted the layout when it went
+    away) is replaced by a bouncing "👆 Tap!" under the first laptop.

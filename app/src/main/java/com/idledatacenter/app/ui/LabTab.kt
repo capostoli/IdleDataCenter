@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -43,7 +45,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.idledatacenter.app.game.BuyMode
 import com.idledatacenter.app.ui.theme.Palette
 import com.idledatacenter.app.ui.theme.tabular
 
@@ -59,53 +60,24 @@ fun LabTab(
     progress: List<FloatState>,
     onRun: (Int) -> Unit,
     onBuy: (Int) -> Unit,
-    onBuyMode: (BuyMode) -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = ListPadding,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item(key = "buy-mode") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Buy",
-                    color = Palette.TextDim,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(start = 4.dp, end = 12.dp),
-                )
-                Segmented(
-                    options = BuyMode.entries,
-                    selected = ui.buyMode,
-                    label = { it.label },
-                    onSelect = onBuyMode,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        if (ui.showHint) {
-            item(key = "hint") {
-                Panel(borderColor = Palette.Teal.copy(alpha = 0.5f)) {
-                    Text(
-                        text = "Tap the laptop to start a training run. Each run adds parameters " +
-                            "to your model. Spend them on more compute.",
-                        color = Palette.Text,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                    )
-                }
-            }
-        }
-
         items(ui.generators, key = { it.index }) { generator ->
             GeneratorCard(
                 generator = generator,
                 progress = progress[generator.index],
+                showTapHint = ui.showHint && generator.index == 0,
                 onRun = onRun,
                 onBuy = onBuy,
             )
+        }
+
+        ui.labBonus?.let { bonus ->
+            item(key = "lab-bonus") { LabBonusCard(bonus) }
         }
 
         if (ui.hiddenGenerators > 0) {
@@ -127,6 +99,7 @@ fun LabTab(
 private fun GeneratorCard(
     generator: GeneratorUi,
     progress: FloatState,
+    showTapHint: Boolean,
     onRun: (Int) -> Unit,
     onBuy: (Int) -> Unit,
 ) {
@@ -148,13 +121,17 @@ private fun GeneratorCard(
                     onClick = { onRun(generator.index) },
                 )
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = if (owned) "× ${generator.owned}" else "—",
-                    color = if (owned) Palette.Text else Palette.TextDim,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    style = MaterialTheme.typography.bodyMedium.tabular(),
-                )
+                if (showTapHint) {
+                    TapHint()
+                } else {
+                    Text(
+                        text = if (owned) "× ${generator.owned}" else "—",
+                        color = if (owned) Palette.Text else Palette.TextDim,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        style = MaterialTheme.typography.bodyMedium.tabular(),
+                    )
+                }
             }
 
             Spacer(Modifier.width(10.dp))
@@ -207,7 +184,11 @@ private fun GeneratorCard(
 
                 Spacer(Modifier.height(8.dp))
                 ActionButton(
-                    title = if (owned) "Buy ×${generator.buyCount}" else "Build",
+                    title = when {
+                        owned -> "Buy ×${generator.buyCount}"
+                        generator.buyCount > 1 -> "Build ×${generator.buyCount}"
+                        else -> "Build"
+                    },
                     detail = generator.costLabel,
                     enabled = generator.canBuy,
                     onClick = { onBuy(generator.index) },
@@ -216,6 +197,24 @@ private fun GeneratorCard(
             }
         }
     }
+}
+
+/** A bouncing nudge under the very first laptop, in the space its count normally uses. */
+@Composable
+private fun TapHint() {
+    val bounce by rememberInfiniteTransition(label = "tapHint").animateFloat(
+        initialValue = 0f,
+        targetValue = -5f,
+        animationSpec = infiniteRepeatable(tween(420), RepeatMode.Reverse),
+        label = "tapHintY",
+    )
+    Text(
+        text = "👆 Tap!",
+        color = Palette.Amber,
+        fontWeight = FontWeight.Black,
+        fontSize = 14.sp,
+        modifier = Modifier.graphicsLayer { translationY = bounce * density },
+    )
 }
 
 /** The big round icon you tap to start a training run by hand. */
@@ -273,6 +272,45 @@ private fun RunButton(
             text = icon,
             fontSize = 26.sp,
             modifier = Modifier.alpha(if (dimmed) 0.35f else 1f),
+        )
+    }
+}
+
+/** Owning N of every kind of compute doubles all output; this shows how close the lab is. */
+@Composable
+private fun LabBonusCard(bonus: LabBonusUi) {
+    Panel(borderColor = Palette.Violet.copy(alpha = 0.35f)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("🌐", fontSize = 20.sp)
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Lab-wide bonus" + if (bonus.timesEarned > 0) " · ×${1 shl minOf(bonus.timesEarned, 30)} earned" else "",
+                    color = Palette.Text,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                )
+                Text(
+                    text = "Own ${bonus.target} of every kind of compute to double all output.",
+                    color = Palette.TextDim,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "${bonus.kindsThere}/${bonus.kindsTotal}",
+                color = Palette.Violet,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                style = MaterialTheme.typography.bodyMedium.tabular(),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        ThinBar(
+            fraction = bonus.kindsThere.toFloat() / bonus.kindsTotal,
+            color = Palette.Violet,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

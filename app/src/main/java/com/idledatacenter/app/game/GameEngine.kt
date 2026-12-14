@@ -4,7 +4,6 @@ import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.pow
-import kotlin.math.sqrt
 import kotlin.random.Random
 
 /** What the player got for tapping a viral moment. */
@@ -141,9 +140,12 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
         return true
     }
 
+    /** Scales what team members cost. */
+    fun managerCostMultiplier(): Double = 1.0
+
     fun hireManager(index: Int): Boolean {
         val gen = state.generators[index]
-        val cost = Generators.all[index].managerCost
+        val cost = Generators.all[index].managerCost * managerCostMultiplier()
         if (gen.automated || gen.owned == 0 || !canAfford(cost)) return false
         state.params -= cost
         gen.automated = true
@@ -281,23 +283,30 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
     // ---------------------------------------------------------------- prestige
 
     fun citationsForLifetime(lifetime: Double): Double =
-        floor(Balance.CITATION_SCALE * sqrt(max(lifetime, 0.0) / Balance.CITATION_BASE))
+        floor(Balance.CITATION_SCALE * (max(lifetime, 0.0) / Balance.CITATION_BASE).pow(Balance.CITATION_POWER) + 1e-9)
+
+    /** Lifetime parameters at which [citations] in total have been earned. */
+    fun lifetimeForCitations(citations: Double): Double =
+        Balance.CITATION_BASE * (citations / Balance.CITATION_SCALE).pow(1.0 / Balance.CITATION_POWER)
 
     /** Citations the player would gain by shipping the model right now. */
     fun pendingCitations(): Double =
         max(0.0, citationsForLifetime(state.lifetimeEarnings) - state.citationsClaimed)
 
-    /** Lifetime parameters needed before one more citation becomes available. */
-    fun lifetimeForNextCitation(): Double {
-        val target = state.citationsClaimed + pendingCitations() + 1.0
-        return Balance.CITATION_BASE * (target / Balance.CITATION_SCALE).pow(2)
+    /** How many times larger all output would be after shipping now. 1.0 = no gain. */
+    fun shipMultiplier(): Double {
+        val now = citationMultiplier()
+        val after = 1.0 + Balance.CITATION_BONUS * (state.citations + pendingCitations())
+        return after / now
     }
 
+    /** Lifetime parameters needed before one more citation becomes available. */
+    fun lifetimeForNextCitation(): Double =
+        lifetimeForCitations(state.citationsClaimed + pendingCitations() + 1.0)
+
     /** Lifetime parameters at which the current pending count was reached. */
-    fun lifetimeForCurrentCitation(): Double {
-        val target = state.citationsClaimed + pendingCitations()
-        return Balance.CITATION_BASE * (target / Balance.CITATION_SCALE).pow(2)
-    }
+    fun lifetimeForCurrentCitation(): Double =
+        lifetimeForCitations(state.citationsClaimed + pendingCitations())
 
     /** Ships the model: banks pending citations and resets the lab. Returns citations gained. */
     fun prestige(): Double {

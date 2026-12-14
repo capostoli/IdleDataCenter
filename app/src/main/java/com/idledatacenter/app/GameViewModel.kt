@@ -25,6 +25,7 @@ import com.idledatacenter.app.ui.Banner
 import com.idledatacenter.app.ui.BannerTone
 import com.idledatacenter.app.ui.BoostUi
 import com.idledatacenter.app.ui.GeneratorUi
+import com.idledatacenter.app.ui.LabBonusUi
 import com.idledatacenter.app.ui.ManagerUi
 import com.idledatacenter.app.ui.OfflineReport
 import com.idledatacenter.app.ui.PrestigeUi
@@ -50,6 +51,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     /** True for debug builds; unlocks the developer tools in Settings. */
     val isDebuggable: Boolean = (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    /** Seconds since each kind of compute last had a run going; feeds the income readout. */
+    private val idleSeconds = DoubleArray(Generators.size) { Double.MAX_VALUE }
 
     /** Per-generator run progress (0..1), written every frame and read only while drawing. */
     val progress: List<MutableFloatState> = List(Generators.size) { mutableFloatStateOf(0f) }
@@ -77,6 +81,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun onResume() {
         val now = System.currentTimeMillis()
         if (state.lastSeen > 0L) {
+            // Negative if the clock was turned back; that pays nothing, and lastSeen stays put so
+            // turning it forward again cannot pay the same hours twice.
             val away = (now - state.lastSeen) / 1000.0
             if (away > 1.0) {
                 val earned = engine.simulateOffline(away)
@@ -89,7 +95,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-        state.lastSeen = now
+        state.lastSeen = max(state.lastSeen, now)
         paused = false
         checkAchievements()
         refresh()
@@ -106,7 +112,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun persist() {
-        state.lastSeen = System.currentTimeMillis()
+        state.lastSeen = max(state.lastSeen, System.currentTimeMillis())
         repo.save(state)
     }
 
@@ -121,6 +127,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         for (i in progress.indices) {
             val gen = state.generators[i]
             progress[i].floatValue = if (gen.running) gen.progress.toFloat() else 0f
+            idleSeconds[i] = if (gen.running) 0.0 else idleSeconds[i] + dt
         }
 
         tickBanner(dt)
@@ -149,11 +156,33 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun buyGenerator(index: Int) {
-        if (engine.buyGenerator(index)) {
-            play(Sfx.BUY)
-            checkAchievements()
-            refresh()
+        val gen = state.generators[index]
+        val milestonesBefore = engine.milestonesReached(gen.owned)
+        val globalBefore = engine.globalMilestonesReached()
+        if (!engine.buyGenerator(index)) return
+        play(Sfx.BUY)
+
+        val gainedSpeed = engine.milestonesReached(gen.owned) - milestonesBefore
+        if (gainedSpeed > 0) {
+            play(Sfx.UPGRADE)
+            val def = Generators.all[index]
+            showBanner(
+                "⚡",
+                "${def.name} × ${engine.previousMilestone(gen.owned)}",
+                "Training speed ×${1 shl gainedSpeed}",
+                BannerTone.BONUS,
+            )
         }
+        if (engine.globalMilestonesReached() > globalBefore) {
+            showBanner(
+                "🌐",
+                "Lab-wide bonus",
+                "Every kind of compute reached ${engine.previousMilestone(state.generators.minOf { it.owned })}: all output ×2",
+                BannerTone.BONUS,
+            )
+        }
+        checkAchievements()
+        refresh()
     }
 
     fun setBuyMode(mode: BuyMode) {
@@ -341,7 +370,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 canBuy = engine.canAfford(cost),
                 milestoneFraction = if (to == null) 1f
                 else ((gen.owned - from).toFloat() / (to - from)).coerceIn(0f, 1f),
-                milestoneLabel = if (to == null) "MAX" else "next ×2 at $to",
+                milestoneLabel = if (to == null) "max speed" else "speed ×2 at $to",
             )
 
             val affordable = owned && !gen.automated && engine.canAfford(def.managerCost)
@@ -380,6 +409,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         val pending = engine.pendingCitations()
+        val shipMultiplier = engine.shipMultiplier()
         val currentAt = engine.lifetimeForCurrentCitation()
         val nextAt = engine.lifetimeForNextCitation()
         val prestige = PrestigeUi(
@@ -393,6 +423,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             progress = if (nextAt <= currentAt) 0f
             else ((state.lifetimeEarnings - currentAt) / (nextAt - currentAt)).toFloat().coerceIn(0f, 1f),
             modelsShipped = state.prestiges,
+            multiplierLabel = multiplierLabel(shipMultiplier),
+            recommended = shipMultiplier >= RECOMMENDED_SHIP_MULTIPLIER,
         )
 
         val achievementRows = Achievements.all.map {
@@ -417,12 +449,31 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             BoostUi(it.icon, it.title, it.effect, "${ceil(state.boostRemaining).toInt()}s")
         }
 
+        // What the lab is earning right now: automated compute plus anything you have been
+        // tapping in the last few seconds.
+        var income = 0.0
+        for (i in gens.indices) {
+            if (gens[i].automated || idleSeconds[i] < MANUAL_INCOME_GRACE_SECONDS) income += engine.ratePerSecond(i)
+        }
+        val lowest = gens.minOf { it.owned }
+        val kindsBuilt = gens.count { it.owned > 0 }
+        val labBonusTarget = engine.nextMilestone(lowest)
+        val labBonus = if (kindsBuilt < LAB_BONUS_SHOWN_AT_KINDS || labBonusTarget == null) null else LabBonusUi(
+            target = labBonusTarget,
+            kindsThere = gens.count { it.owned >= labBonusTarget },
+            kindsTotal = gens.size,
+            timesEarned = engine.globalMilestonesReached(),
+        )
+
         return UiState(
             paramsLabel = num(state.params),
-            incomeLabel = num(engine.incomePerSecond()),
+            incomeLabel = if (income > 0.0) "+${num(income)} / sec" else null,
             citationBonusLabel = if (state.citations > 0) Fmt.percent(state.citations * Balance.CITATION_BONUS) else null,
             showHint = state.lifetimeEarnings < HINT_UNTIL_EARNED && state.prestiges == 0,
             buyMode = state.buyMode,
+            showBuyMode = state.buyMode != BuyMode.X1 || state.prestiges > 0 ||
+                gens.any { it.owned >= BUY_MODE_SHOWN_AT },
+            labBonus = labBonus,
             generators = generatorRows,
             hiddenGenerators = Generators.size - visibleCount,
             upgrades = upgradeRows,
@@ -440,12 +491,26 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             eventFraction = (state.eventRemaining / Balance.EVENT_VISIBLE_SECONDS).toFloat().coerceIn(0f, 1f),
             researchBadge = researchBadge,
             teamBadge = teamBadge,
-            releaseBadge = pending >= 1.0,
+            releaseBadge = shipMultiplier >= RECOMMENDED_SHIP_MULTIPLIER,
         )
+    }
+
+    private fun multiplierLabel(m: Double): String = when {
+        m < 10.0 -> "×" + String.format(java.util.Locale.US, "%.2f", m)
+        m < 100.0 -> "×" + String.format(java.util.Locale.US, "%.1f", m)
+        else -> "×" + num(m)
     }
 
     private companion object {
         const val UI_REFRESH_SECONDS = 0.1
+        /** A manual run that ended this recently still counts toward the income readout. */
+        const val MANUAL_INCOME_GRACE_SECONDS = 3.0
+        /** Shipping is suggested once it would at least double output. */
+        const val RECOMMENDED_SHIP_MULTIPLIER = 2.0
+        /** Bulk buying appears once you own this many of something. */
+        const val BUY_MODE_SHOWN_AT = 10
+        /** The lab-wide bonus card appears once this many kinds of compute are built. */
+        const val LAB_BONUS_SHOWN_AT_KINDS = 4
         const val AUTOSAVE_SECONDS = 15.0
         const val OFFLINE_REPORT_SECONDS = 60.0
         const val BANNER_SECONDS = 3.2

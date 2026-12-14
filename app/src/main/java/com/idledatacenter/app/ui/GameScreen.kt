@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -66,6 +67,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.idledatacenter.app.GameViewModel
+import com.idledatacenter.app.game.BuyMode
+import com.idledatacenter.app.game.next
 import com.idledatacenter.app.ui.theme.Palette
 import com.idledatacenter.app.ui.theme.tabular
 
@@ -101,7 +104,13 @@ fun GameScreen(viewModel: GameViewModel) {
     CompositionLocalProvider(LocalHapticsEnabled provides ui.settings.hapticsOn) {
         Scaffold(
             containerColor = Palette.Background,
-            topBar = { Header(ui) },
+            topBar = {
+                Header(
+                    ui = ui,
+                    showBuyMode = tab == Tab.LAB && ui.showBuyMode,
+                    onCycleBuyMode = { viewModel.setBuyMode(ui.buyMode.next()) },
+                )
+            },
             bottomBar = {
                 BottomBar(
                     selected = tab,
@@ -125,7 +134,6 @@ fun GameScreen(viewModel: GameViewModel) {
                             progress = viewModel.progress,
                             onRun = viewModel::tapGenerator,
                             onBuy = viewModel::buyGenerator,
-                            onBuyMode = viewModel::setBuyMode,
                         )
                         Tab.RESEARCH -> ResearchTab(ui, onBuy = viewModel::buyUpgrade)
                         Tab.TEAM -> TeamTab(ui, onHire = viewModel::hireManager)
@@ -204,7 +212,7 @@ fun GameScreen(viewModel: GameViewModel) {
 // ------------------------------------------------------------------------ header
 
 @Composable
-private fun Header(ui: UiState) {
+private fun Header(ui: UiState, showBuyMode: Boolean, onCycleBuyMode: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -212,13 +220,23 @@ private fun Header(ui: UiState) {
             .statusBarsPadding()
             .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
     ) {
-        Text(
-            text = "PARAMETERS",
-            color = Palette.TextDim,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 1.6.sp,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "PARAMETERS",
+                color = Palette.TextDim,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 1.6.sp,
+                modifier = Modifier.weight(1f),
+            )
+            // Always laid out so the header never changes height; only shown on the Lab tab
+            // once bulk buying is worth having.
+            BuyModeChip(
+                mode = ui.buyMode,
+                visible = showBuyMode,
+                onClick = onCycleBuyMode,
+            )
+        }
         Text(
             text = ui.paramsLabel,
             color = Palette.Teal,
@@ -230,8 +248,8 @@ private fun Header(ui: UiState) {
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "+${ui.incomeLabel} / sec",
-                color = Palette.Text,
+                text = ui.incomeLabel ?: "Tap your compute to start training",
+                color = if (ui.incomeLabel != null) Palette.Text else Palette.TextDim,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 style = MaterialTheme.typography.bodyMedium.tabular(),
@@ -248,6 +266,33 @@ private fun Header(ui: UiState) {
                 Pill(text = "📜 ${ui.citationBonusLabel}", color = Palette.Violet)
             }
         }
+    }
+}
+
+/** AdCap-style: one button that cycles ×1 → ×10 → ×100 → MAX. */
+@Composable
+private fun BuyModeChip(mode: BuyMode, visible: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .alpha(if (visible) 1f else 0f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Palette.Amber.copy(alpha = 0.14f))
+            .border(1.dp, Palette.Amber.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+            .clickable(enabled = visible, role = Role.Button, onClick = hapticClick(onClick))
+            .semantics { contentDescription = "Buy amount ${mode.label}. Tap to change." }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("BUY", color = Palette.TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = mode.label,
+            color = Palette.Amber,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Black,
+            style = MaterialTheme.typography.labelLarge.tabular(),
+            modifier = Modifier.width(44.dp),
+        )
     }
 }
 

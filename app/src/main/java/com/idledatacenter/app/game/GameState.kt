@@ -7,6 +7,9 @@ enum class BuyMode(val label: String, val count: Int) {
     MAX("MAX", 0),
 }
 
+/** The buy amount after this one, wrapping around. */
+fun BuyMode.next(): BuyMode = BuyMode.entries[(ordinal + 1) % BuyMode.entries.size]
+
 /** A temporary lab-wide bonus handed out by a viral moment. */
 enum class BoostType(val title: String, val icon: String, val effect: String, val duration: Double) {
     HYPE("Hype Cycle", "🔥", "×7 parameters", 30.0),

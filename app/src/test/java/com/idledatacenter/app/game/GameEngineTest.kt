@@ -307,10 +307,24 @@ class GameEngineTest {
     @Test
     fun `no citations are available early on`() {
         val engine = newEngine()
-        engine.state.lifetimeEarnings = 1e9
+        engine.state.lifetimeEarnings = 1e4
         assertEquals(0.0, engine.pendingCitations(), 0.0)
         assertEquals(0.0, engine.prestige(), 0.0)
         assertEquals(0, engine.state.prestiges)
+    }
+
+    @Test
+    fun `citations grow with the cube root of lifetime parameters`() {
+        val engine = newEngine()
+        // 2.4 * (1e12 / 1e6) ^ (1/3) = 2.4 * 100
+        assertEquals(240.0, engine.citationsForLifetime(1e12), 0.0)
+        // Eight times the parameters doubles the citations.
+        assertEquals(480.0, engine.citationsForLifetime(8e12), 0.0)
+        for (c in listOf(1.0, 7.0, 50.0, 240.0, 12345.0)) {
+            val at = engine.lifetimeForCitations(c)
+            assertEquals("exactly enough for $c", c, engine.citationsForLifetime(at), 0.0)
+            assertEquals("just short of $c", c - 1, engine.citationsForLifetime(at * 0.999999), 0.0)
+        }
     }
 
     @Test
@@ -326,10 +340,11 @@ class GameEngineTest {
         state.upgrades.add(Upgrades.all.first().id)
         state.achievements.add("first_run")
 
-        assertEquals(15.0, engine.pendingCitations(), 0.0)
-        assertEquals(15.0, engine.prestige(), 0.0)
+        assertEquals(240.0, engine.pendingCitations(), 0.0)
+        assertEquals(1.0 + 240 * Balance.CITATION_BONUS, engine.shipMultiplier(), 1e-9)
+        assertEquals(240.0, engine.prestige(), 0.0)
 
-        assertEquals(15.0, state.citations, 0.0)
+        assertEquals(240.0, state.citations, 0.0)
         assertEquals(1, state.prestiges)
         assertEquals(0.0, state.params, 0.0)
         assertEquals(0.0, state.runEarnings, 0.0)
@@ -340,8 +355,9 @@ class GameEngineTest {
         assertEquals("lifetime total survives", 1e12, state.lifetimeEarnings, 0.0)
         assertTrue("achievements survive", "first_run" in state.achievements)
 
-        assertEquals(1.0 + 15 * Balance.CITATION_BONUS, engine.citationMultiplier(), 1e-9)
+        assertEquals(1.0 + 240 * Balance.CITATION_BONUS, engine.citationMultiplier(), 1e-9)
         assertEquals("nothing left to claim", 0.0, engine.pendingCitations(), 0.0)
+        assertEquals("shipping again gains nothing", 1.0, engine.shipMultiplier(), 1e-9)
     }
 
     @Test
@@ -349,8 +365,10 @@ class GameEngineTest {
         val engine = newEngine()
         engine.state.lifetimeEarnings = 1e12
         engine.prestige()
-        engine.state.lifetimeEarnings = 4e12
-        assertEquals(15.0, engine.pendingCitations(), 0.0)
+        engine.state.lifetimeEarnings = 8e12
+        assertEquals(240.0, engine.pendingCitations(), 0.0)
+        // 240 more on top of 240 owned: (1 + 9.6) / (1 + 4.8)
+        assertEquals(10.6 / 5.8, engine.shipMultiplier(), 1e-9)
         assertTrue(engine.lifetimeForNextCitation() > engine.state.lifetimeEarnings)
         assertTrue(engine.lifetimeForCurrentCitation() <= engine.state.lifetimeEarnings)
     }

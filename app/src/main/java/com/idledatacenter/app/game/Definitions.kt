@@ -183,9 +183,14 @@ object Balance {
     const val CITATION_BONUS = 0.02
     /** Each achievement adds this much to all output. */
     const val ACHIEVEMENT_BONUS = 0.01
-    /** Citations earned in total = CITATION_SCALE * sqrt(lifetime parameters / CITATION_BASE). */
-    const val CITATION_SCALE = 15.0
-    const val CITATION_BASE = 1e12
+    /**
+     * Citations earned in total = CITATION_SCALE * (lifetime parameters / CITATION_BASE) ^ CITATION_POWER.
+     * A cube root means doubling your citations takes eight times the parameters, which keeps
+     * each new model from being much quicker to ship than the last.
+     */
+    const val CITATION_SCALE = 2.4
+    const val CITATION_BASE = 1e6
+    const val CITATION_POWER = 1.0 / 3.0
 
     const val MAX_OFFLINE_SECONDS = 24.0 * 3600.0
 

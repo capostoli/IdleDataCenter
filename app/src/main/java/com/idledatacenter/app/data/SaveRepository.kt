@@ -3,21 +3,28 @@ package com.idledatacenter.app.data
 import android.content.Context
 import com.idledatacenter.app.game.GameState
 
-/** Stores the single save slot in SharedPreferences. */
+/**
+ * Stores the save in SharedPreferences. Each save first moves the previous one to a backup slot,
+ * so a save that is somehow unreadable costs a few seconds of progress instead of all of it.
+ */
 class SaveRepository(context: Context) {
 
     private val prefs = context.getSharedPreferences("idle_data_center", Context.MODE_PRIVATE)
 
-    fun load(): GameState? {
-        val text = prefs.getString(KEY_STATE, null) ?: return null
-        return SaveCodec.decode(text)
-    }
+    fun load(): GameState? =
+        prefs.getString(KEY_STATE, null)?.let(SaveCodec::decode)
+            ?: prefs.getString(KEY_BACKUP, null)?.let(SaveCodec::decode)
 
     fun save(state: GameState) {
-        prefs.edit().putString(KEY_STATE, SaveCodec.encode(state)).apply()
+        val previous = prefs.getString(KEY_STATE, null)
+        prefs.edit().apply {
+            if (previous != null && SaveCodec.decode(previous) != null) putString(KEY_BACKUP, previous)
+            putString(KEY_STATE, SaveCodec.encode(state))
+        }.apply()
     }
 
     private companion object {
         const val KEY_STATE = "state"
+        const val KEY_BACKUP = "state_backup"
     }
 }

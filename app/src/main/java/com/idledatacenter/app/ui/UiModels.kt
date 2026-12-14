@@ -62,6 +62,19 @@ data class PrestigeUi(
     val nextInLabel: String,
     val progress: Float,
     val modelsShipped: Int,
+    /** "×1.85": how much larger all output gets if you ship now. */
+    val multiplierLabel: String,
+    /** Shipping now would at least double output. */
+    val recommended: Boolean,
+)
+
+/** Progress toward owning N of every kind of compute, which doubles all output. */
+@Immutable
+data class LabBonusUi(
+    val target: Int,
+    val kindsThere: Int,
+    val kindsTotal: Int,
+    val timesEarned: Int,
 )
 
 @Immutable
@@ -93,10 +106,13 @@ data class BoostUi(
 @Immutable
 data class UiState(
     val paramsLabel: String,
-    val incomeLabel: String,
+    /** "+1.2K / sec", or null while nothing is training. */
+    val incomeLabel: String?,
     val citationBonusLabel: String?,
     val showHint: Boolean,
     val buyMode: BuyMode,
+    val showBuyMode: Boolean,
+    val labBonus: LabBonusUi?,
     val generators: List<GeneratorUi>,
     val hiddenGenerators: Int,
     val upgrades: List<UpgradeUi>,
@@ -127,7 +143,7 @@ data class OfflineReport(
 
 enum class BannerTone { ACHIEVEMENT, BONUS, RELEASE }
 
-/** A short notice that slides in at the top of the screen. */
+/** A short notice that slides in at the bottom of the screen. */
 @Immutable
 data class Banner(
     val id: Long,
