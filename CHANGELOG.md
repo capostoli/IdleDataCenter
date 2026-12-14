@@ -32,3 +32,22 @@ emulator before it was committed.
     ×1 → ×10 → ×100 → MAX, shown on the Lab once you own 10 of something.
 11. **Opening hint.** The paragraph of instructions (which also shifted the layout when it went
     away) is replaced by a bouncing "👆 Tap!" under the first laptop.
+
+## Round 2: feel
+
+12. **Floating payouts.** Every finished run sends a "+1.2K" drifting up from its bar. Automated
+    compute that pays out many times a second is bundled into one label a second so it stays
+    readable.
+13. **Purchase pop.** The owned count springs when it goes up; buttons squish slightly while held
+    and have a soft gradient instead of flat fills.
+14. **Milestone sparks.** Crossing 25, 50, 100... throws a ring of sparks off that compute's icon,
+    alongside the banner and sound.
+15. **Rolling counter.** Big jumps in the parameter total (a grant, a viral moment) roll up over
+    half a second instead of snapping.
+16. **Haptic accents.** Milestones, achievements and shipping get a firmer buzz than a button tap
+    (respects the haptics setting).
+17. **Typeface.** Space Grotesk (SIL Open Font License) replaces the system font. It has true
+    tabular figures, so numbers no longer jitter as they tick, and it gives the game a technical,
+    lab-like voice. Credited in More → Settings and the README.
+18. **One banner per burst.** Unlocking several achievements at once shows one banner listing them
+    instead of queueing six that covered the Ship button for half a minute.

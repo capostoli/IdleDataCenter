@@ -1,13 +1,20 @@
 package com.idledatacenter.app.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,17 +34,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.IntState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.idledatacenter.app.ui.theme.Palette
 import com.idledatacenter.app.ui.theme.tabular
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Space kept free at the bottom of every list, so the last row can always be scrolled clear of
@@ -58,6 +71,8 @@ val ListPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom 
 fun LabTab(
     ui: UiState,
     progress: List<FloatState>,
+    popups: List<State<List<Popup>>>,
+    bursts: List<IntState>,
     onRun: (Int) -> Unit,
     onBuy: (Int) -> Unit,
 ) {
@@ -70,6 +85,8 @@ fun LabTab(
             GeneratorCard(
                 generator = generator,
                 progress = progress[generator.index],
+                popups = popups[generator.index],
+                burst = bursts[generator.index],
                 showTapHint = ui.showHint && generator.index == 0,
                 onRun = onRun,
                 onBuy = onBuy,
@@ -99,6 +116,8 @@ fun LabTab(
 private fun GeneratorCard(
     generator: GeneratorUi,
     progress: FloatState,
+    popups: State<List<Popup>>,
+    burst: IntState,
     showTapHint: Boolean,
     onRun: (Int) -> Unit,
     onBuy: (Int) -> Unit,
@@ -113,24 +132,19 @@ private fun GeneratorCard(
                 modifier = Modifier.width(72.dp),
             ) {
                 RunButton(
-                    icon = generator.icon,
+                    index = generator.index,
                     name = generator.name,
                     dimmed = !owned,
                     canTap = canTap,
                     inviting = canTap && !generator.running,
+                    burst = burst,
                     onClick = { onRun(generator.index) },
                 )
                 Spacer(Modifier.height(6.dp))
                 if (showTapHint) {
                     TapHint()
                 } else {
-                    Text(
-                        text = if (owned) "× ${generator.owned}" else "—",
-                        color = if (owned) Palette.Text else Palette.TextDim,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        style = MaterialTheme.typography.bodyMedium.tabular(),
-                    )
+                    OwnedCount(generator.owned)
                 }
             }
 
@@ -152,12 +166,15 @@ private fun GeneratorCard(
                 Spacer(Modifier.height(6.dp))
 
                 if (owned) {
-                    RunBar(
-                        progress = { progress.floatValue },
-                        continuous = generator.continuous,
-                        label = generator.revenueLabel,
-                        trailing = generator.timeLabel,
-                    )
+                    Box {
+                        RunBar(
+                            progress = { progress.floatValue },
+                            continuous = generator.continuous,
+                            label = generator.revenueLabel,
+                            trailing = generator.timeLabel,
+                        )
+                        PayoutPopups(popups, Modifier.align(Alignment.CenterEnd))
+                    }
                     Spacer(Modifier.height(5.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ThinBar(
@@ -199,6 +216,61 @@ private fun GeneratorCard(
     }
 }
 
+/** "× 25" that pops when it goes up, so a purchase is felt as well as seen. */
+@Composable
+private fun OwnedCount(owned: Int) {
+    val scale = remember { Animatable(1f) }
+    val previous = remember { mutableIntStateOf(owned) }
+    LaunchedEffect(owned) {
+        if (owned > previous.intValue) {
+            scale.snapTo(1.35f)
+            scale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+        }
+        previous.intValue = owned
+    }
+    Text(
+        text = if (owned > 0) "× $owned" else "—",
+        color = if (owned > 0) Palette.Text else Palette.TextDim,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp,
+        style = MaterialTheme.typography.bodyMedium.tabular(),
+        modifier = Modifier.graphicsLayer {
+            scaleX = scale.value
+            scaleY = scale.value
+        },
+    )
+}
+
+/** "+1.2K" labels that drift up from the end of the run bar and fade. */
+@Composable
+private fun PayoutPopups(popups: State<List<Popup>>, modifier: Modifier = Modifier) {
+    Box(modifier = modifier.padding(end = 44.dp)) {
+        for (popup in popups.value) {
+            key(popup.id) {
+                val t = remember { Animatable(0f) }
+                LaunchedEffect(Unit) { t.animateTo(1f, tween(950, easing = LinearOutSlowInEasing)) }
+                if (t.value < 1f) {
+                    Text(
+                        text = popup.text,
+                        color = Palette.Teal,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelLarge.tabular(),
+                        modifier = Modifier.graphicsLayer {
+                            translationY = -t.value * 30.dp.toPx()
+                            alpha = (1f - t.value) * 1.4f
+                            val pop = 1f + 0.25f * (1f - t.value) * (1f - t.value)
+                            scaleX = pop
+                            scaleY = pop
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** A bouncing nudge under the very first laptop, in the space its count normally uses. */
 @Composable
 private fun TapHint() {
@@ -220,11 +292,12 @@ private fun TapHint() {
 /** The big round icon you tap to start a training run by hand. */
 @Composable
 private fun RunButton(
-    icon: String,
+    index: Int,
     name: String,
     dimmed: Boolean,
     canTap: Boolean,
     inviting: Boolean,
+    burst: IntState,
     onClick: () -> Unit,
 ) {
     // A slow pulse on the ring says "tap me" while a manual generator sits idle.
@@ -244,6 +317,22 @@ private fun RunButton(
         else -> Palette.Outline
     }
 
+    // Squish while held.
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(if (pressed) 0.88f else 1f, spring(stiffness = Spring.StiffnessHigh), label = "press")
+
+    // A ring of sparks when a milestone doubles this compute's speed.
+    val spark = remember { Animatable(1f) }
+    val seenBurst = remember { mutableIntStateOf(burst.intValue) }
+    LaunchedEffect(burst.intValue) {
+        if (burst.intValue != seenBurst.intValue) {
+            seenBurst.intValue = burst.intValue
+            spark.snapTo(0f)
+            spark.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+        }
+    }
+
     Box(
         modifier = Modifier
             .size(64.dp)
@@ -253,6 +342,23 @@ private fun RunButton(
                     radius = size.minDimension / 2 - 1.5.dp.toPx(),
                     style = Stroke(width = 3.dp.toPx()),
                 )
+                val s = spark.value
+                if (s < 1f) {
+                    val r0 = size.minDimension / 2
+                    for (k in 0 until 10) {
+                        val a = k * (Math.PI * 2 / 10) + 0.3
+                        val r = r0 + s * 26.dp.toPx()
+                        drawCircle(
+                            color = (if (k % 2 == 0) Palette.Violet else Palette.Amber).copy(alpha = 1f - s),
+                            radius = (1f - s) * 4.dp.toPx() + 1.dp.toPx(),
+                            center = Offset(center.x + (r * cos(a)).toFloat(), center.y + (r * sin(a)).toFloat()),
+                        )
+                    }
+                }
+            }
+            .graphicsLayer {
+                scaleX = press
+                scaleY = press
             }
             .padding(5.dp)
             .clip(CircleShape)
@@ -260,7 +366,12 @@ private fun RunButton(
             .then(
                 if (canTap) {
                     Modifier
-                        .clickable(role = Role.Button, onClick = hapticClick(onClick))
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = hapticClick(onClick),
+                        )
                         .semantics { contentDescription = "Start a training run on $name" }
                 } else {
                     Modifier
@@ -268,11 +379,7 @@ private fun RunButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = icon,
-            fontSize = 26.sp,
-            modifier = Modifier.alpha(if (dimmed) 0.35f else 1f),
-        )
+        TierArt(index = index, size = 46.dp, dimmed = dimmed)
     }
 }
 

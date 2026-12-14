@@ -3,11 +3,15 @@ package com.idledatacenter.app
 import android.app.Application
 import android.content.pm.ApplicationInfo
 import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import com.idledatacenter.app.audio.Sfx
 import com.idledatacenter.app.audio.SoundManager
 import com.idledatacenter.app.data.SaveRepository
@@ -28,6 +32,7 @@ import com.idledatacenter.app.ui.GeneratorUi
 import com.idledatacenter.app.ui.LabBonusUi
 import com.idledatacenter.app.ui.ManagerUi
 import com.idledatacenter.app.ui.OfflineReport
+import com.idledatacenter.app.ui.Popup
 import com.idledatacenter.app.ui.PrestigeUi
 import com.idledatacenter.app.ui.SettingsUi
 import com.idledatacenter.app.ui.StatRow
@@ -36,6 +41,9 @@ import com.idledatacenter.app.ui.UpgradeUi
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+
+/** Kinds of haptic accent, mapped to platform constants by the screen. */
+enum class Haptic { MILESTONE, SHIP }
 
 /**
  * Owns the running game: advances the engine every frame, publishes UI snapshots,
@@ -54,6 +62,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Seconds since each kind of compute last had a run going; feeds the income readout. */
     private val idleSeconds = DoubleArray(Generators.size) { Double.MAX_VALUE }
+
+    /** Floating "+N" labels per kind of compute, newest last. Changes only when one is added. */
+    val popups: List<MutableState<List<Popup>>> = List(Generators.size) { mutableStateOf(emptyList()) }
+
+    /** Bumped when a kind of compute crosses a speed milestone, to play a burst on its icon. */
+    val milestoneBursts: List<MutableIntState> = List(Generators.size) { mutableIntStateOf(0) }
+
+    private val popupPending = DoubleArray(Generators.size)
+    private val popupTimer = DoubleArray(Generators.size)
+    private var nextPopupId = 0L
+
+    /** Big moments that deserve a stronger buzz than a button tap. Collected by the screen. */
+    val haptics = MutableSharedFlow<Haptic>(extraBufferCapacity = 8)
 
     /** Per-generator run progress (0..1), written every frame and read only while drawing. */
     val progress: List<MutableFloatState> = List(Generators.size) { mutableFloatStateOf(0f) }
@@ -128,6 +149,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             val gen = state.generators[i]
             progress[i].floatValue = if (gen.running) gen.progress.toFloat() else 0f
             idleSeconds[i] = if (gen.running) 0.0 else idleSeconds[i] + dt
+            queuePopup(i, engine.lastTickEarnings[i], dt)
         }
 
         tickBanner(dt)
@@ -165,6 +187,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val gainedSpeed = engine.milestonesReached(gen.owned) - milestonesBefore
         if (gainedSpeed > 0) {
             play(Sfx.UPGRADE)
+            milestoneBursts[index].intValue++
+            buzz(Haptic.MILESTONE)
             val def = Generators.all[index]
             showBanner(
                 "⚡",
@@ -218,6 +242,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val gained = engine.prestige()
         if (gained < 1.0) return
         play(Sfx.PRESTIGE)
+        buzz(Haptic.SHIP)
+        popups.forEach { it.value = emptyList() }
         showBanner(
             "🚀",
             "Model shipped!",
@@ -260,6 +286,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         bannerQueue.clear()
         banner = null
         offlineReport = null
+        popups.forEach { it.value = emptyList() }
         persist()
         refresh()
     }
@@ -282,6 +309,28 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- helpers
 
+    /**
+     * Turns payouts into floating labels. Every hand-started run gets its own; automated compute
+     * that pays out many times a second is bundled into one label every [POPUP_INTERVAL_SECONDS].
+     */
+    private fun queuePopup(index: Int, earned: Double, dt: Double) {
+        popupTimer[index] += dt
+        if (earned > 0.0) popupPending[index] += earned
+        val pending = popupPending[index]
+        if (pending <= 0.0) return
+        val automated = state.generators[index].automated
+        if (automated && popupTimer[index] < POPUP_INTERVAL_SECONDS) return
+        popupPending[index] = 0.0
+        popupTimer[index] = 0.0
+        val list = popups[index].value
+        popups[index].value = (if (list.size >= MAX_POPUPS) list.drop(1) else list) +
+            Popup(nextPopupId++, "+${num(pending)}")
+    }
+
+    private fun buzz(kind: Haptic) {
+        if (state.hapticsOn) haptics.tryEmit(kind)
+    }
+
     private fun play(sfx: Sfx) {
         if (state.soundOn) sounds.play(sfx)
     }
@@ -290,8 +339,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val unlocked = engine.checkAchievements()
         if (unlocked.isEmpty()) return
         play(Sfx.ACHIEVEMENT)
-        for (def in unlocked) {
+        buzz(Haptic.MILESTONE)
+        // Several at once (a big grant, a long time away) collapse into one banner instead of a
+        // queue that would sit over the bottom of the screen for half a minute.
+        if (unlocked.size == 1) {
+            val def = unlocked.single()
             showBanner("🏆", def.name, "${def.description} · +1% output", BannerTone.ACHIEVEMENT)
+        } else {
+            showBanner(
+                "🏆",
+                "${unlocked.size} achievements unlocked",
+                unlocked.joinToString(", ") { it.name } + " · +${unlocked.size}% output",
+                BannerTone.ACHIEVEMENT,
+            )
         }
     }
 
@@ -466,6 +526,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         )
 
         return UiState(
+            params = state.params,
             paramsLabel = num(state.params),
             incomeLabel = if (income > 0.0) "+${num(income)} / sec" else null,
             citationBonusLabel = if (state.citations > 0) Fmt.percent(state.citations * Balance.CITATION_BONUS) else null,
@@ -503,6 +564,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val UI_REFRESH_SECONDS = 0.1
+        const val POPUP_INTERVAL_SECONDS = 0.9
+        const val MAX_POPUPS = 3
         /** A manual run that ended this recently still counts toward the income readout. */
         const val MANUAL_INCOME_GRACE_SECONDS = 3.0
         /** Shipping is suggested once it would at least double output. */
@@ -513,7 +576,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         const val LAB_BONUS_SHOWN_AT_KINDS = 4
         const val AUTOSAVE_SECONDS = 15.0
         const val OFFLINE_REPORT_SECONDS = 60.0
-        const val BANNER_SECONDS = 3.2
+        const val BANNER_SECONDS = 2.8
         const val MAX_QUEUED_BANNERS = 6
         /** Below this, a run is over before the bar can be read, so show a steady stream. */
         const val CONTINUOUS_CYCLE_SECONDS = 0.3

@@ -15,6 +15,9 @@ data class EventOutcome(val icon: String, val title: String, val detail: String)
  */
 class GameEngine(val state: GameState, private val random: Random = Random.Default) {
 
+    /** What each kind of compute paid out during the most recent [tick]. */
+    val lastTickEarnings = DoubleArray(Generators.size)
+
     // ---------------------------------------------------------------- milestones
 
     fun milestonesReached(owned: Int): Int {
@@ -200,7 +203,7 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
             }
         }
 
-        for (i in state.generators.indices) advance(i, dt, withBoost = true)
+        for (i in state.generators.indices) lastTickEarnings[i] = advance(i, dt, withBoost = true)
 
         val income = incomePerSecond()
         if (income > state.bestIncome) state.bestIncome = income

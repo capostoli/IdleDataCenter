@@ -2,6 +2,16 @@ package com.idledatacenter.app.ui
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -101,12 +111,32 @@ fun ActionButton(
     minHeight: Dp = 40.dp,
 ) {
     val content = if (enabled) Palette.TextOnAccent else Palette.TextDim
+    // A quick squish while pressed makes every purchase feel physical.
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(if (pressed) 0.95f else 1f, spring(stiffness = Spring.StiffnessHigh), label = "press")
     Row(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = press
+                scaleY = press
+            }
             .defaultMinSize(minHeight = minHeight)
             .clip(ButtonShape)
-            .background(if (enabled) accent else Palette.Disabled)
-            .clickable(enabled = enabled, role = Role.Button, onClick = hapticClick(onClick))
+            .background(
+                if (enabled) {
+                    Brush.verticalGradient(listOf(lerp(accent, Color.White, 0.18f), accent))
+                } else {
+                    Brush.verticalGradient(listOf(Palette.Disabled, Palette.Disabled))
+                },
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(color = Color.White),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = hapticClick(onClick),
+            )
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (detail == null) Arrangement.Center else Arrangement.SpaceBetween,

@@ -24,7 +24,9 @@ Built with Kotlin and Jetpack Compose. No ads, no network access, no permissions
 - **Catch viral moments.** Every couple of minutes a bonus pops up for a few seconds. Tap it for a
   Hype Cycle (×7 parameters), an Overclock (×3 speed) or a Compute Grant (instant parameters).
 - **Ship the model.** Reset the lab in exchange for citations. Each citation is a permanent +2% to
-  all output, so every new lab grows faster than the last.
+  all output, so every new lab grows faster than the last. Citations grow with the cube root of
+  everything you have ever trained, and the Release tab tells you when shipping would at least
+  double your output (about 30 minutes into a first lab).
 - **Collect achievements.** 33 of them, each worth a permanent +1%.
 
 Also included: buy ×1 / ×10 / ×100 / MAX, a stats page, sound effects, haptics, scientific notation,
@@ -76,13 +78,21 @@ app/src/main/java/com/idledatacenter/app/
   audio/        Sound effect playback
   ui/           Compose screens: Lab, Research, Team, Release, More
   GameViewModel.kt   Runs the engine every frame and publishes UI snapshots
-app/src/test/   Unit tests for the engine, formatting and save format
+app/src/test/   Unit tests for the engine, formatting and save format, plus BalanceTest,
+                which plays the game with a simulated player and prints a pacing report
 tools/gen_sfx.mjs    Generates the sound effects (node tools/gen_sfx.mjs)
 ```
 
 All of the balance lives in `Definitions.kt`, so tuning the game is a matter of editing numbers
 in one file.
 
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each round of playtesting.
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+The code is MIT. See [LICENSE](LICENSE).
+
+Third-party assets:
+
+- [Space Grotesk](https://github.com/floriankarsten/space-grotesk) by The Space Grotesk Project
+  Authors, under the SIL Open Font License 1.1 ([licenses/SpaceGrotesk-OFL.txt](licenses/SpaceGrotesk-OFL.txt)).

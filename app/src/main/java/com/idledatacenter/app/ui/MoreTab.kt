@@ -95,6 +95,19 @@ fun MoreTab(
                         ToggleRow("Scientific notation", ui.settings.scientific, onScientific)
                     }
                 }
+                item(key = "credits") {
+                    Panel {
+                        Text("Credits", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(
+                            text = "Idle Data Center is open source under the MIT licence.\n" +
+                                "Typeface: Space Grotesk by The Space Grotesk Project Authors, " +
+                                "SIL Open Font License 1.1.",
+                            color = Palette.TextDim,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                }
                 item(key = "reset") {
                     Panel {
                         Text("Start over", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)

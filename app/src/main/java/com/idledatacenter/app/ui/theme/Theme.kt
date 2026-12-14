@@ -6,6 +6,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import com.idledatacenter.app.R
 
 /** The lab is always dark: a server room at night, lit by status LEDs. */
 object Palette {
@@ -48,6 +53,37 @@ private val LabColors = darkColorScheme(
     onError = Palette.TextOnAccent,
 )
 
+/** Space Grotesk (SIL Open Font License 1.1): a technical grotesque with real tabular figures. */
+val SpaceGrotesk = FontFamily(
+    Font(R.font.space_grotesk, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.space_grotesk, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.space_grotesk, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.space_grotesk, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    // The font stops at 700; Black maps onto its heaviest cut.
+    Font(R.font.space_grotesk, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+)
+
+private val LabTypography: Typography = Typography().let { base ->
+    fun TextStyle.grotesk() = copy(fontFamily = SpaceGrotesk)
+    base.copy(
+        displayLarge = base.displayLarge.grotesk(),
+        displayMedium = base.displayMedium.grotesk(),
+        displaySmall = base.displaySmall.grotesk(),
+        headlineLarge = base.headlineLarge.grotesk(),
+        headlineMedium = base.headlineMedium.grotesk(),
+        headlineSmall = base.headlineSmall.grotesk(),
+        titleLarge = base.titleLarge.grotesk(),
+        titleMedium = base.titleMedium.grotesk(),
+        titleSmall = base.titleSmall.grotesk(),
+        bodyLarge = base.bodyLarge.grotesk(),
+        bodyMedium = base.bodyMedium.grotesk(),
+        bodySmall = base.bodySmall.grotesk(),
+        labelLarge = base.labelLarge.grotesk(),
+        labelMedium = base.labelMedium.grotesk(),
+        labelSmall = base.labelSmall.grotesk(),
+    )
+}
+
 /** Fixed-width digits so counters do not jitter as they tick up. */
 fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
 
@@ -55,7 +91,7 @@ fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
 fun IdleDataCenterTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = LabColors,
-        typography = Typography(),
+        typography = LabTypography,
         content = content,
     )
 }

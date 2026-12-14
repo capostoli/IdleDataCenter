@@ -105,6 +105,8 @@ data class BoostUi(
 
 @Immutable
 data class UiState(
+    /** Raw parameter count, for the header's rolling counter. */
+    val params: Double,
     val paramsLabel: String,
     /** "+1.2K / sec", or null while nothing is training. */
     val incomeLabel: String?,
@@ -152,3 +154,7 @@ data class Banner(
     val detail: String,
     val tone: BannerTone,
 )
+
+/** A "+1.2K" that floats up from a run bar when it pays out. */
+@Immutable
+data class Popup(val id: Long, val text: String)

@@ -40,7 +40,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.ui.unit.TextUnit
+import com.idledatacenter.app.game.Fmt
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,7 +71,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalView
 import com.idledatacenter.app.GameViewModel
+import com.idledatacenter.app.Haptic
 import com.idledatacenter.app.game.BuyMode
 import com.idledatacenter.app.game.next
 import com.idledatacenter.app.ui.theme.Palette
@@ -88,6 +96,19 @@ fun GameScreen(viewModel: GameViewModel) {
     val ui = viewModel.ui
     var tab by rememberSaveable { mutableStateOf(Tab.LAB) }
     val tabStates = rememberSaveableStateHolder()
+
+    // Strong haptics for big moments; taps already give their own light tick.
+    val view = LocalView.current
+    LaunchedEffect(viewModel) {
+        viewModel.haptics.collect { kind ->
+            view.performHapticFeedback(
+                when (kind) {
+                    Haptic.MILESTONE -> HapticFeedbackConstants.CONFIRM
+                    Haptic.SHIP -> HapticFeedbackConstants.LONG_PRESS
+                },
+            )
+        }
+    }
 
     // The game loop: one engine step per display frame.
     LaunchedEffect(viewModel) {
@@ -132,6 +153,8 @@ fun GameScreen(viewModel: GameViewModel) {
                         Tab.LAB -> LabTab(
                             ui = ui,
                             progress = viewModel.progress,
+                            popups = viewModel.popups,
+                            bursts = viewModel.milestoneBursts,
                             onRun = viewModel::tapGenerator,
                             onBuy = viewModel::buyGenerator,
                         )
@@ -237,14 +260,11 @@ private fun Header(ui: UiState, showBuyMode: Boolean, onCycleBuyMode: () -> Unit
                 onClick = onCycleBuyMode,
             )
         }
-        Text(
-            text = ui.paramsLabel,
+        RollingCounter(
+            value = ui.params,
+            scientific = ui.settings.scientific,
             color = Palette.Teal,
-            fontWeight = FontWeight.Black,
             fontSize = 40.sp,
-            lineHeight = 46.sp,
-            maxLines = 1,
-            style = MaterialTheme.typography.displaySmall.tabular(),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -480,4 +500,32 @@ private fun BannerHost(banner: Banner?, onDismiss: () -> Unit, modifier: Modifie
             }
         }
     }
+}
+
+/**
+ * The parameter total. Small changes show at once; a big jump (a grant, a return from offline)
+ * rolls up over half a second so the gain registers.
+ */
+@Composable
+private fun RollingCounter(value: Double, scientific: Boolean, color: Color, fontSize: TextUnit) {
+    var shown by remember { mutableDoubleStateOf(value) }
+    LaunchedEffect(value) {
+        val start = shown
+        if (value <= start || value - start < start * 0.08 + 1.0) {
+            shown = value
+            return@LaunchedEffect
+        }
+        Animatable(0f).animateTo(1f, tween(550, easing = FastOutSlowInEasing)) {
+            shown = start + (value - start) * this.value
+        }
+    }
+    Text(
+        text = Fmt.number(shown, scientific),
+        color = color,
+        fontWeight = FontWeight.Bold,
+        fontSize = fontSize,
+        lineHeight = fontSize * 1.15f,
+        maxLines = 1,
+        style = MaterialTheme.typography.displaySmall.tabular(),
+    )
 }
