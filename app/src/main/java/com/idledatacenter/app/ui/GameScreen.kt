@@ -1,0 +1,438 @@
+package com.idledatacenter.app.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.idledatacenter.app.GameViewModel
+import com.idledatacenter.app.ui.theme.Palette
+import com.idledatacenter.app.ui.theme.tabular
+
+private enum class Tab(val label: String, val icon: String) {
+    LAB("Lab", "🧪"),
+    RESEARCH("Research", "💡"),
+    TEAM("Team", "👥"),
+    RELEASE("Release", "🚀"),
+    MORE("More", "🏆"),
+}
+
+/** Longest step the simulation takes in one frame. Longer gaps are handled as offline time. */
+private const val MAX_FRAME_SECONDS = 0.25
+
+@Composable
+fun GameScreen(viewModel: GameViewModel) {
+    val ui = viewModel.ui
+    var tab by rememberSaveable { mutableStateOf(Tab.LAB) }
+    val tabStates = rememberSaveableStateHolder()
+
+    // The game loop: one engine step per display frame.
+    LaunchedEffect(viewModel) {
+        var last = 0L
+        while (true) {
+            withFrameNanos { now ->
+                val dt = if (last == 0L) 0.0 else (now - last) / 1_000_000_000.0
+                last = now
+                viewModel.onFrame(dt.coerceIn(0.0, MAX_FRAME_SECONDS))
+            }
+        }
+    }
+
+    CompositionLocalProvider(LocalHapticsEnabled provides ui.settings.hapticsOn) {
+        Scaffold(
+            containerColor = Palette.Background,
+            topBar = { Header(ui) },
+            bottomBar = {
+                BottomBar(
+                    selected = tab,
+                    onSelect = { tab = it },
+                    researchBadge = ui.researchBadge,
+                    teamBadge = ui.teamBadge,
+                    releaseBadge = ui.releaseBadge,
+                )
+            },
+        ) { padding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                // Each tab keeps its own scroll position and sub-section while you are on another.
+                tabStates.SaveableStateProvider(tab) {
+                    when (tab) {
+                        Tab.LAB -> LabTab(
+                            ui = ui,
+                            progress = viewModel.progress,
+                            onRun = viewModel::tapGenerator,
+                            onBuy = viewModel::buyGenerator,
+                            onBuyMode = viewModel::setBuyMode,
+                        )
+                        Tab.RESEARCH -> ResearchTab(ui, onBuy = viewModel::buyUpgrade)
+                        Tab.TEAM -> TeamTab(ui, onHire = viewModel::hireManager)
+                        Tab.RELEASE -> ReleaseTab(ui, onShip = viewModel::shipModel)
+                        Tab.MORE -> MoreTab(
+                            ui = ui,
+                            isDebuggable = viewModel.isDebuggable,
+                            onSound = viewModel::setSound,
+                            onHaptics = viewModel::setHaptics,
+                            onScientific = viewModel::setScientific,
+                            onHardReset = viewModel::hardReset,
+                            onDebugGrant = viewModel::debugGrant,
+                            onDebugEvent = viewModel::debugTriggerEvent,
+                        )
+                    }
+                }
+
+                // Overlays live at the bottom, toast-style, so they never cover the controls at
+                // the top of a tab. The bubble rides above the banner when both are showing.
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    EventBubble(
+                        visible = ui.eventVisible,
+                        fraction = ui.eventFraction,
+                        onClick = viewModel::collectEvent,
+                    )
+                    BannerHost(
+                        banner = viewModel.banner,
+                        onDismiss = viewModel::dismissBanner,
+                    )
+                }
+            }
+        }
+
+        viewModel.offlineReport?.let { report ->
+            AlertDialog(
+                onDismissRequest = viewModel::dismissOfflineReport,
+                containerColor = Palette.SurfaceHigh,
+                titleContentColor = Palette.Text,
+                textContentColor = Palette.Text,
+                title = { Text("While you were away") },
+                text = {
+                    Column {
+                        Text(
+                            text = "Your team kept training for ${report.awayLabel}" +
+                                if (report.capped) " (the most a lab runs unattended)." else ".",
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "+${report.earnedLabel}",
+                            color = Palette.Teal,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 32.sp,
+                            style = MaterialTheme.typography.headlineMedium.tabular(),
+                        )
+                        Text("parameters collected", color = Palette.TextDim, fontSize = 13.sp)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = viewModel::dismissOfflineReport) {
+                        Text("Nice", color = Palette.Teal, fontWeight = FontWeight.Bold)
+                    }
+                },
+            )
+        }
+    }
+}
+
+// ------------------------------------------------------------------------ header
+
+@Composable
+private fun Header(ui: UiState) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color(0xFF14203F), Palette.Background)))
+            .statusBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
+    ) {
+        Text(
+            text = "PARAMETERS",
+            color = Palette.TextDim,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 1.6.sp,
+        )
+        Text(
+            text = ui.paramsLabel,
+            color = Palette.Teal,
+            fontWeight = FontWeight.Black,
+            fontSize = 40.sp,
+            lineHeight = 46.sp,
+            maxLines = 1,
+            style = MaterialTheme.typography.displaySmall.tabular(),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "+${ui.incomeLabel} / sec",
+                color = Palette.Text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.bodyMedium.tabular(),
+            )
+            Spacer(Modifier.weight(1f))
+            if (ui.boost != null) {
+                Pill(
+                    text = "${ui.boost.icon} ${ui.boost.effect} · ${ui.boost.secondsLabel}",
+                    color = Palette.Amber,
+                )
+            }
+            if (ui.citationBonusLabel != null) {
+                Spacer(Modifier.width(6.dp))
+                Pill(text = "📜 ${ui.citationBonusLabel}", color = Palette.Violet)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Pill(text: String, color: Color) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        style = MaterialTheme.typography.labelMedium.tabular(),
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.14f))
+            .border(1.dp, color.copy(alpha = 0.4f), CircleShape)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
+}
+
+// ------------------------------------------------------------------------ bottom bar
+
+@Composable
+private fun BottomBar(
+    selected: Tab,
+    onSelect: (Tab) -> Unit,
+    researchBadge: Boolean,
+    teamBadge: Boolean,
+    releaseBadge: Boolean,
+) {
+    NavigationBar(containerColor = Palette.Surface, tonalElevation = 0.dp) {
+        for (tab in Tab.entries) {
+            val badge = when (tab) {
+                Tab.RESEARCH -> researchBadge
+                Tab.TEAM -> teamBadge
+                Tab.RELEASE -> releaseBadge
+                else -> false
+            }
+            NavigationBarItem(
+                selected = tab == selected,
+                onClick = hapticClick { onSelect(tab) },
+                icon = {
+                    Box {
+                        Text(tab.icon, fontSize = 20.sp)
+                        if (badge) {
+                            // Something on this tab is affordable right now.
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(Palette.Amber)
+                                    .border(1.5.dp, Palette.Surface, CircleShape),
+                            )
+                        }
+                    }
+                },
+                label = { Text(tab.label, fontSize = 11.sp, maxLines = 1) },
+                colors = NavigationBarItemDefaults.colors(
+                    indicatorColor = Palette.SurfaceHigh,
+                    selectedTextColor = Palette.Teal,
+                    unselectedTextColor = Palette.TextDim,
+                ),
+            )
+        }
+    }
+}
+
+// ------------------------------------------------------------------------ viral moment
+
+/** The tappable bonus that pops up every couple of minutes, with a ring that counts down. */
+@Composable
+private fun EventBubble(
+    visible: Boolean,
+    fraction: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = scaleIn() + fadeIn(),
+        exit = scaleOut() + fadeOut(),
+        modifier = modifier,
+    ) {
+        val pulse by rememberInfiniteTransition(label = "viral").animateFloat(
+            initialValue = 0.94f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(tween(550), RepeatMode.Reverse),
+            label = "viralScale",
+        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .graphicsLayer {
+                        scaleX = pulse
+                        scaleY = pulse
+                    }
+                    .drawBehind {
+                        val stroke = 4.dp.toPx()
+                        drawArc(
+                            color = Palette.Amber,
+                            startAngle = -90f,
+                            sweepAngle = 360f * fraction,
+                            useCenter = false,
+                            topLeft = Offset(stroke / 2, stroke / 2),
+                            size = Size(size.width - stroke, size.height - stroke),
+                            style = Stroke(width = stroke, cap = StrokeCap.Round),
+                        )
+                    }
+                    .padding(8.dp)
+                    .clip(CircleShape)
+                    .background(Brush.radialGradient(listOf(Palette.Amber, Palette.AmberDeep)))
+                    .clickable(role = Role.Button, onClick = hapticClick(onClick))
+                    .semantics { contentDescription = "Collect the viral moment bonus" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("✨", fontSize = 28.sp)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Viral moment!",
+                color = Palette.Amber,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Palette.Background.copy(alpha = 0.9f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+    }
+}
+
+// ------------------------------------------------------------------------ banners
+
+@Composable
+private fun BannerHost(banner: Banner?, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    // Remember the last banner so it can still be drawn while it slides away.
+    val last = remember { arrayOfNulls<Banner>(1) }
+    if (banner != null) last[0] = banner
+    val shown = last[0]
+
+    AnimatedVisibility(
+        visible = banner != null,
+        enter = expandVertically() + slideInVertically { it } + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+        modifier = modifier.padding(top = 8.dp),
+    ) {
+        if (shown != null) {
+            val accent = when (shown.tone) {
+                BannerTone.ACHIEVEMENT -> Palette.Amber
+                BannerTone.BONUS -> Palette.Teal
+                BannerTone.RELEASE -> Palette.Violet
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Palette.SurfaceHigh)
+                    .border(1.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                    // Banners float over the end of the list, so let a tap clear them early.
+                    .clickable(onClickLabel = "Dismiss", onClick = onDismiss)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(shown.icon, fontSize = 24.sp)
+                Column(modifier = Modifier.padding(start = 12.dp)) {
+                    Text(
+                        text = shown.title,
+                        color = accent,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = shown.detail,
+                        color = Palette.Text,
+                        fontSize = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}

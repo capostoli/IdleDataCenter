@@ -1,0 +1,168 @@
+package com.idledatacenter.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.idledatacenter.app.ui.theme.Palette
+import com.idledatacenter.app.ui.theme.tabular
+
+/** Prestige: ship the model, bank citations, start a new lab. */
+@Composable
+fun ReleaseTab(ui: UiState, onShip: () -> Unit) {
+    val prestige = ui.prestige
+    var confirming by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = ListPadding,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(key = "title") {
+            SectionTitle(
+                title = "Release",
+                subtitle = "Ship your model to the world and start a new lab from scratch. " +
+                    "The fame you earn stays with you as citations.",
+            )
+        }
+
+        item(key = "citations") {
+            Panel(borderColor = Palette.Violet.copy(alpha = 0.45f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge("📜")
+                    Column(modifier = Modifier.padding(start = 12.dp)) {
+                        Text("CITATIONS", color = Palette.TextDim, fontSize = 11.sp, letterSpacing = 1.2.sp)
+                        Text(
+                            text = prestige.citationsLabel,
+                            color = Palette.Violet,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 30.sp,
+                            style = MaterialTheme.typography.headlineMedium.tabular(),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Each citation adds +2% to all output. Current bonus: ${prestige.bonusLabel}.",
+                    color = Palette.Text,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                )
+            }
+        }
+
+        item(key = "pending") {
+            Panel {
+                FactRow("Ready to claim", "+${prestige.pendingLabel} citations", Palette.Violet)
+                FactRow("Bonus after shipping", prestige.bonusAfterLabel, Palette.Text)
+                FactRow("Lifetime parameters", prestige.lifetimeLabel, Palette.Text)
+                FactRow("Models shipped", prestige.modelsShipped.toString(), Palette.Text)
+                Spacer(Modifier.height(10.dp))
+                ThinBar(
+                    fraction = prestige.progress,
+                    color = Palette.Violet,
+                    height = 6.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "${prestige.nextInLabel} more parameters until the next citation",
+                    color = Palette.TextDim,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+
+        item(key = "ship") {
+            ActionButton(
+                title = if (prestige.canShip) "🚀  Ship the model" else "Collect more parameters to earn a citation",
+                detail = if (prestige.canShip) "+${prestige.pendingLabel}" else null,
+                enabled = prestige.canShip,
+                accent = Palette.Violet,
+                minHeight = 52.dp,
+                onClick = { confirming = true },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        item(key = "note") {
+            Text(
+                text = "Shipping resets your parameters, compute, team and research. " +
+                    "Citations, achievements and stats are kept.",
+                color = Palette.TextDim,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+    }
+
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            containerColor = Palette.SurfaceHigh,
+            titleContentColor = Palette.Text,
+            textContentColor = Palette.Text,
+            title = { Text("Ship the model?") },
+            text = {
+                Text(
+                    "You will gain ${prestige.pendingLabel} citations (bonus becomes ${prestige.bonusAfterLabel}) " +
+                        "and your lab starts over with a single laptop.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    onShip()
+                }) { Text("Ship it", color = Palette.Violet, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirming = false }) { Text("Keep training", color = Palette.TextDim) }
+            },
+        )
+    }
+}
+
+@Composable
+fun FactRow(label: String, value: String, valueColor: Color = Palette.Text) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = Palette.TextDim,
+            fontSize = 14.sp,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = value,
+            color = valueColor,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+            style = MaterialTheme.typography.bodyMedium.tabular(),
+        )
+    }
+}

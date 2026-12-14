@@ -1,0 +1,343 @@
+package com.idledatacenter.app.game
+
+import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.sqrt
+import kotlin.random.Random
+
+/** What the player got for tapping a viral moment. */
+data class EventOutcome(val icon: String, val title: String, val detail: String)
+
+/**
+ * All game rules. Pure Kotlin with no Android dependencies so it can be unit tested on the JVM.
+ * Mutates the [state] it is given.
+ */
+class GameEngine(val state: GameState, private val random: Random = Random.Default) {
+
+    // ---------------------------------------------------------------- milestones
+
+    fun milestonesReached(owned: Int): Int {
+        var count = 0
+        for (threshold in Milestones) {
+            if (owned >= threshold) count++ else break
+        }
+        return count
+    }
+
+    fun nextMilestone(owned: Int): Int? = Milestones.firstOrNull { it > owned }
+
+    fun previousMilestone(owned: Int): Int = Milestones.lastOrNull { it <= owned } ?: 0
+
+    /** Thresholds reached by *every* generator; each one doubles all output. */
+    fun globalMilestonesReached(): Int = milestonesReached(state.generators.minOf { it.owned })
+
+    // ---------------------------------------------------------------- multipliers
+
+    fun citationMultiplier(): Double = 1.0 + Balance.CITATION_BONUS * state.citations
+
+    fun achievementMultiplier(): Double = 1.0 + Balance.ACHIEVEMENT_BONUS * state.achievements.size
+
+    fun upgradeMultiplier(index: Int): Double {
+        var mult = 1.0
+        for (id in state.upgrades) {
+            val def = Upgrades.byId[id] ?: continue
+            if (def.generator == index || def.generator == UpgradeDef.ALL) mult *= def.multiplier
+        }
+        return mult
+    }
+
+    fun speedMultiplier(index: Int, withBoost: Boolean = true): Double {
+        var mult = 2.0.pow(milestonesReached(state.generators[index].owned))
+        if (withBoost && state.boost == BoostType.OVERCLOCK) mult *= 3.0
+        return mult
+    }
+
+    fun profitMultiplier(index: Int, withBoost: Boolean = true): Double {
+        var mult = upgradeMultiplier(index) *
+            2.0.pow(globalMilestonesReached()) *
+            citationMultiplier() *
+            achievementMultiplier()
+        if (withBoost && state.boost == BoostType.HYPE) mult *= 7.0
+        return mult
+    }
+
+    /** Seconds one training run takes right now. */
+    fun cycleTime(index: Int, withBoost: Boolean = true): Double =
+        Generators.all[index].baseTime / speedMultiplier(index, withBoost)
+
+    /** Parameters one finished training run pays out right now. */
+    fun revenuePerCycle(index: Int, withBoost: Boolean = true): Double =
+        Generators.all[index].baseRevenue * state.generators[index].owned * profitMultiplier(index, withBoost)
+
+    fun ratePerSecond(index: Int, withBoost: Boolean = true): Double =
+        if (state.generators[index].owned == 0) 0.0
+        else revenuePerCycle(index, withBoost) / cycleTime(index, withBoost)
+
+    /** Output of automated generators only: what the lab earns with no taps. */
+    fun incomePerSecond(): Double {
+        var total = 0.0
+        for (i in state.generators.indices) {
+            if (state.generators[i].automated) total += ratePerSecond(i)
+        }
+        return total
+    }
+
+    /** Output if every owned generator ran back to back. */
+    fun potentialPerSecond(): Double {
+        var total = 0.0
+        for (i in state.generators.indices) total += ratePerSecond(i)
+        return total
+    }
+
+    // ---------------------------------------------------------------- buying
+
+    /** Cost of the next [count] units of a generator, given how many are owned. */
+    fun costFor(index: Int, count: Int, owned: Int = state.generators[index].owned): Double {
+        if (count <= 0) return 0.0
+        val def = Generators.all[index]
+        val g = def.costGrowth
+        return def.baseCost * g.pow(owned) * (g.pow(count) - 1.0) / (g - 1.0)
+    }
+
+    fun maxAffordable(index: Int, money: Double = state.params): Int {
+        val def = Generators.all[index]
+        val g = def.costGrowth
+        val owned = state.generators[index].owned
+        val next = def.baseCost * g.pow(owned)
+        if (money < next) return 0
+        var n = floor(ln(money * (g - 1.0) / next + 1.0) / ln(g)).toInt().coerceIn(0, MAX_BULK_BUY)
+        // Guard against floating point putting us one over or under.
+        while (n > 0 && costFor(index, n) > money) n--
+        while (n < MAX_BULK_BUY && costFor(index, n + 1) <= money) n++
+        return n
+    }
+
+    /** How many units the buy button would purchase in the current buy mode. */
+    fun purchaseCount(index: Int): Int = when (state.buyMode) {
+        BuyMode.MAX -> max(1, maxAffordable(index))
+        else -> state.buyMode.count
+    }
+
+    fun canAfford(cost: Double): Boolean = state.params >= cost
+
+    fun buyGenerator(index: Int): Boolean {
+        val count = purchaseCount(index)
+        val cost = costFor(index, count)
+        if (!canAfford(cost)) return false
+        state.params -= cost
+        state.generators[index].owned += count
+        return true
+    }
+
+    /** Starts a manual training run. Returns false if it is already running or nothing is owned. */
+    fun startRun(index: Int): Boolean {
+        val gen = state.generators[index]
+        if (gen.owned == 0 || gen.running || gen.automated) return false
+        gen.running = true
+        gen.progress = 0.0
+        state.taps++
+        return true
+    }
+
+    fun hireManager(index: Int): Boolean {
+        val gen = state.generators[index]
+        val cost = Generators.all[index].managerCost
+        if (gen.automated || gen.owned == 0 || !canAfford(cost)) return false
+        state.params -= cost
+        gen.automated = true
+        gen.running = true
+        return true
+    }
+
+    fun buyUpgrade(id: String): Boolean {
+        val def = Upgrades.byId[id] ?: return false
+        if (id in state.upgrades || !canAfford(def.cost)) return false
+        state.params -= def.cost
+        state.upgrades.add(id)
+        return true
+    }
+
+    // ---------------------------------------------------------------- simulation
+
+    private fun earn(amount: Double) {
+        if (amount <= 0.0 || !amount.isFinite()) return
+        state.params += amount
+        state.runEarnings += amount
+        state.lifetimeEarnings += amount
+    }
+
+    /** Hands out parameters directly, counted like any other earnings. Used by developer tools. */
+    fun grant(amount: Double) = earn(amount)
+
+    /** Advances the live game by [dt] seconds. */
+    fun tick(dt: Double) {
+        if (dt <= 0.0) return
+        state.playSeconds += dt
+
+        if (state.boost != null) {
+            state.boostRemaining -= dt
+            if (state.boostRemaining <= 0.0) {
+                state.boost = null
+                state.boostRemaining = 0.0
+            }
+        }
+
+        if (state.eventActive) {
+            state.eventRemaining -= dt
+            if (state.eventRemaining <= 0.0) {
+                state.eventActive = false
+                scheduleNextEvent()
+            }
+        } else {
+            state.nextEventIn -= dt
+            if (state.nextEventIn <= 0.0) {
+                state.eventActive = true
+                state.eventRemaining = Balance.EVENT_VISIBLE_SECONDS
+            }
+        }
+
+        for (i in state.generators.indices) advance(i, dt, withBoost = true)
+
+        val income = incomePerSecond()
+        if (income > state.bestIncome) state.bestIncome = income
+    }
+
+    /** Moves one generator forward and returns what it earned. */
+    private fun advance(index: Int, seconds: Double, withBoost: Boolean): Double {
+        val gen = state.generators[index]
+        if (gen.owned == 0) return 0.0
+        if (!gen.running) {
+            if (!gen.automated) return 0.0
+            gen.running = true
+        }
+        gen.progress += seconds / cycleTime(index, withBoost)
+        if (gen.progress < 1.0) return 0.0
+
+        val earned: Double
+        if (gen.automated) {
+            val cycles = floor(gen.progress)
+            gen.progress -= cycles
+            state.runsCompleted += cycles
+            earned = cycles * revenuePerCycle(index, withBoost)
+        } else {
+            gen.progress = 0.0
+            gen.running = false
+            state.runsCompleted += 1.0
+            earned = revenuePerCycle(index, withBoost)
+        }
+        earn(earned)
+        return earned
+    }
+
+    /**
+     * Credits progress for time spent away. Automated generators keep cycling; a manual run that
+     * was in flight finishes once. Temporary boosts do not apply. Returns parameters earned.
+     */
+    fun simulateOffline(seconds: Double): Double {
+        val elapsed = seconds.coerceIn(0.0, Balance.MAX_OFFLINE_SECONDS)
+        if (elapsed <= 0.0) return 0.0
+        var earned = 0.0
+        for (i in state.generators.indices) earned += advance(i, elapsed, withBoost = false)
+        return earned
+    }
+
+    // ---------------------------------------------------------------- viral moments
+
+    private fun scheduleNextEvent() {
+        state.nextEventIn = Balance.EVENT_MIN_DELAY +
+            random.nextDouble() * (Balance.EVENT_MAX_DELAY - Balance.EVENT_MIN_DELAY)
+    }
+
+    /** Forces a viral moment to appear now. Used by the debug menu and tests. */
+    fun triggerEvent() {
+        state.eventActive = true
+        state.eventRemaining = Balance.EVENT_VISIBLE_SECONDS
+    }
+
+    fun collectEvent(): EventOutcome? {
+        if (!state.eventActive) return null
+        state.eventActive = false
+        state.eventsCaught++
+        scheduleNextEvent()
+        return when (random.nextInt(3)) {
+            0 -> applyBoost(BoostType.HYPE)
+            1 -> applyBoost(BoostType.OVERCLOCK)
+            else -> {
+                val grant = max(potentialPerSecond() * Balance.GRANT_SECONDS, Balance.GRANT_MINIMUM)
+                earn(grant)
+                EventOutcome("💰", "Compute Grant", "+${Fmt.number(grant, state.scientific)} parameters")
+            }
+        }
+    }
+
+    private fun applyBoost(type: BoostType): EventOutcome {
+        state.boost = type
+        state.boostRemaining = type.duration
+        return EventOutcome(type.icon, type.title, "${type.effect} for ${type.duration.toInt()}s")
+    }
+
+    // ---------------------------------------------------------------- prestige
+
+    fun citationsForLifetime(lifetime: Double): Double =
+        floor(Balance.CITATION_SCALE * sqrt(max(lifetime, 0.0) / Balance.CITATION_BASE))
+
+    /** Citations the player would gain by shipping the model right now. */
+    fun pendingCitations(): Double =
+        max(0.0, citationsForLifetime(state.lifetimeEarnings) - state.citationsClaimed)
+
+    /** Lifetime parameters needed before one more citation becomes available. */
+    fun lifetimeForNextCitation(): Double {
+        val target = state.citationsClaimed + pendingCitations() + 1.0
+        return Balance.CITATION_BASE * (target / Balance.CITATION_SCALE).pow(2)
+    }
+
+    /** Lifetime parameters at which the current pending count was reached. */
+    fun lifetimeForCurrentCitation(): Double {
+        val target = state.citationsClaimed + pendingCitations()
+        return Balance.CITATION_BASE * (target / Balance.CITATION_SCALE).pow(2)
+    }
+
+    /** Ships the model: banks pending citations and resets the lab. Returns citations gained. */
+    fun prestige(): Double {
+        val gained = pendingCitations()
+        if (gained < 1.0) return 0.0
+        state.citations += gained
+        state.citationsClaimed += gained
+        state.prestiges++
+
+        state.params = 0.0
+        state.runEarnings = 0.0
+        for (gen in state.generators) {
+            gen.owned = 0
+            gen.progress = 0.0
+            gen.running = false
+            gen.automated = false
+        }
+        state.generators[0].owned = 1
+        state.upgrades.clear()
+        state.boost = null
+        state.boostRemaining = 0.0
+        return gained
+    }
+
+    // ---------------------------------------------------------------- achievements
+
+    /** Unlocks anything newly earned and returns it. */
+    fun checkAchievements(): List<AchievementDef> {
+        var unlocked: MutableList<AchievementDef>? = null
+        for (def in Achievements.all) {
+            if (def.id in state.achievements) continue
+            if (def.isUnlocked(state)) {
+                state.achievements.add(def.id)
+                (unlocked ?: ArrayList<AchievementDef>().also { unlocked = it }).add(def)
+            }
+        }
+        return unlocked ?: emptyList()
+    }
+
+    companion object {
+        const val MAX_BULK_BUY = 100_000
+    }
+}

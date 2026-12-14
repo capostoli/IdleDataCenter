@@ -1,0 +1,457 @@
+package com.idledatacenter.app
+
+import android.app.Application
+import android.content.pm.ApplicationInfo
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import com.idledatacenter.app.audio.Sfx
+import com.idledatacenter.app.audio.SoundManager
+import com.idledatacenter.app.data.SaveRepository
+import com.idledatacenter.app.game.Achievements
+import com.idledatacenter.app.game.Balance
+import com.idledatacenter.app.game.BuyMode
+import com.idledatacenter.app.game.Fmt
+import com.idledatacenter.app.game.GameEngine
+import com.idledatacenter.app.game.GameState
+import com.idledatacenter.app.game.Generators
+import com.idledatacenter.app.game.UpgradeDef
+import com.idledatacenter.app.game.Upgrades
+import com.idledatacenter.app.ui.AchievementUi
+import com.idledatacenter.app.ui.Banner
+import com.idledatacenter.app.ui.BannerTone
+import com.idledatacenter.app.ui.BoostUi
+import com.idledatacenter.app.ui.GeneratorUi
+import com.idledatacenter.app.ui.ManagerUi
+import com.idledatacenter.app.ui.OfflineReport
+import com.idledatacenter.app.ui.PrestigeUi
+import com.idledatacenter.app.ui.SettingsUi
+import com.idledatacenter.app.ui.StatRow
+import com.idledatacenter.app.ui.UiState
+import com.idledatacenter.app.ui.UpgradeUi
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Owns the running game: advances the engine every frame, publishes UI snapshots,
+ * plays sounds and saves progress.
+ */
+class GameViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val repo = SaveRepository(app)
+    private val sounds = SoundManager(app)
+
+    private var state: GameState = repo.load() ?: GameState()
+    private var engine = GameEngine(state)
+
+    /** True for debug builds; unlocks the developer tools in Settings. */
+    val isDebuggable: Boolean = (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    /** Per-generator run progress (0..1), written every frame and read only while drawing. */
+    val progress: List<MutableFloatState> = List(Generators.size) { mutableFloatStateOf(0f) }
+
+    var ui: UiState by mutableStateOf(buildUi())
+        private set
+
+    var offlineReport: OfflineReport? by mutableStateOf(null)
+        private set
+
+    var banner: Banner? by mutableStateOf(null)
+        private set
+
+    private val bannerQueue = ArrayDeque<Banner>()
+    private var bannerSecondsLeft = 0.0
+    private var nextBannerId = 0L
+
+    private var paused = true
+    private var uiTimer = 0.0
+    private var achievementTimer = 0.0
+    private var saveTimer = 0.0
+
+    // ---------------------------------------------------------------- lifecycle
+
+    fun onResume() {
+        val now = System.currentTimeMillis()
+        if (state.lastSeen > 0L) {
+            val away = (now - state.lastSeen) / 1000.0
+            if (away > 1.0) {
+                val earned = engine.simulateOffline(away)
+                if (away >= OFFLINE_REPORT_SECONDS && earned > 0.0) {
+                    offlineReport = OfflineReport(
+                        awayLabel = Fmt.duration(min(away, Balance.MAX_OFFLINE_SECONDS)),
+                        earnedLabel = Fmt.number(earned, state.scientific),
+                        capped = away > Balance.MAX_OFFLINE_SECONDS,
+                    )
+                }
+            }
+        }
+        state.lastSeen = now
+        paused = false
+        checkAchievements()
+        refresh()
+    }
+
+    fun onPause() {
+        paused = true
+        persist()
+    }
+
+    override fun onCleared() {
+        persist()
+        sounds.release()
+    }
+
+    private fun persist() {
+        state.lastSeen = System.currentTimeMillis()
+        repo.save(state)
+    }
+
+    /** Called once per display frame with the seconds since the previous frame. */
+    fun onFrame(dt: Double) {
+        if (paused || dt <= 0.0) return
+
+        val hadEvent = state.eventActive
+        engine.tick(dt)
+        if (!hadEvent && state.eventActive) play(Sfx.EVENT)
+
+        for (i in progress.indices) {
+            val gen = state.generators[i]
+            progress[i].floatValue = if (gen.running) gen.progress.toFloat() else 0f
+        }
+
+        tickBanner(dt)
+
+        achievementTimer += dt
+        if (achievementTimer >= 0.5) {
+            achievementTimer = 0.0
+            checkAchievements()
+        }
+        saveTimer += dt
+        if (saveTimer >= AUTOSAVE_SECONDS) {
+            saveTimer = 0.0
+            persist()
+        }
+        uiTimer += dt
+        if (uiTimer >= UI_REFRESH_SECONDS) refresh()
+    }
+
+    // ---------------------------------------------------------------- player actions
+
+    fun tapGenerator(index: Int) {
+        if (engine.startRun(index)) {
+            play(Sfx.TAP)
+            refresh()
+        }
+    }
+
+    fun buyGenerator(index: Int) {
+        if (engine.buyGenerator(index)) {
+            play(Sfx.BUY)
+            checkAchievements()
+            refresh()
+        }
+    }
+
+    fun setBuyMode(mode: BuyMode) {
+        state.buyMode = mode
+        refresh()
+    }
+
+    fun hireManager(index: Int) {
+        if (engine.hireManager(index)) {
+            play(Sfx.UPGRADE)
+            checkAchievements()
+            refresh()
+        }
+    }
+
+    fun buyUpgrade(id: String) {
+        if (engine.buyUpgrade(id)) {
+            play(Sfx.UPGRADE)
+            checkAchievements()
+            refresh()
+        }
+    }
+
+    fun collectEvent() {
+        val outcome = engine.collectEvent() ?: return
+        play(Sfx.BONUS)
+        showBanner(outcome.icon, outcome.title, outcome.detail, BannerTone.BONUS)
+        checkAchievements()
+        refresh()
+    }
+
+    fun shipModel() {
+        val gained = engine.prestige()
+        if (gained < 1.0) return
+        play(Sfx.PRESTIGE)
+        showBanner(
+            "🚀",
+            "Model shipped!",
+            "+${Fmt.number(gained, state.scientific)} citations. A new lab awaits.",
+            BannerTone.RELEASE,
+        )
+        checkAchievements()
+        persist()
+        refresh()
+    }
+
+    fun dismissOfflineReport() {
+        offlineReport = null
+    }
+
+    fun setSound(on: Boolean) {
+        state.soundOn = on
+        if (on) play(Sfx.TAP)
+        refresh()
+    }
+
+    fun setHaptics(on: Boolean) {
+        state.hapticsOn = on
+        refresh()
+    }
+
+    fun setScientific(on: Boolean) {
+        state.scientific = on
+        refresh()
+    }
+
+    /** Wipes all progress, keeping only the player's settings. */
+    fun hardReset() {
+        val fresh = GameState()
+        fresh.soundOn = state.soundOn
+        fresh.hapticsOn = state.hapticsOn
+        fresh.scientific = state.scientific
+        state = fresh
+        engine = GameEngine(state)
+        bannerQueue.clear()
+        banner = null
+        offlineReport = null
+        persist()
+        refresh()
+    }
+
+    // Developer tools (debug builds only) -----------------------------------------
+
+    fun debugGrant() {
+        if (!isDebuggable) return
+        engine.grant(max(1e6, state.params * 1000.0))
+        checkAchievements()
+        refresh()
+    }
+
+    fun debugTriggerEvent() {
+        if (!isDebuggable) return
+        engine.triggerEvent()
+        play(Sfx.EVENT)
+        refresh()
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private fun play(sfx: Sfx) {
+        if (state.soundOn) sounds.play(sfx)
+    }
+
+    private fun checkAchievements() {
+        val unlocked = engine.checkAchievements()
+        if (unlocked.isEmpty()) return
+        play(Sfx.ACHIEVEMENT)
+        for (def in unlocked) {
+            showBanner("🏆", def.name, "${def.description} · +1% output", BannerTone.ACHIEVEMENT)
+        }
+    }
+
+    private fun showBanner(icon: String, title: String, detail: String, tone: BannerTone) {
+        val next = Banner(nextBannerId++, icon, title, detail, tone)
+        if (banner == null) {
+            banner = next
+            bannerSecondsLeft = BANNER_SECONDS
+        } else {
+            if (bannerQueue.size >= MAX_QUEUED_BANNERS) bannerQueue.removeFirst()
+            bannerQueue.addLast(next)
+        }
+    }
+
+    private fun tickBanner(dt: Double) {
+        if (banner == null) return
+        bannerSecondsLeft -= dt
+        if (bannerSecondsLeft <= 0.0) dismissBanner()
+    }
+
+    /** Clears the current banner and shows the next queued one, if any. */
+    fun dismissBanner() {
+        banner = bannerQueue.removeFirstOrNull()
+        // Hurry through a backlog so a burst of unlocks does not linger.
+        bannerSecondsLeft = if (bannerQueue.isEmpty()) BANNER_SECONDS else BANNER_SECONDS / 2
+    }
+
+    private fun refresh() {
+        uiTimer = 0.0
+        ui = buildUi()
+    }
+
+    private fun num(value: Double): String = Fmt.number(value, state.scientific)
+
+    private fun buildUi(): UiState {
+        val gens = state.generators
+        val highestOwned = gens.indexOfLast { it.owned > 0 }
+        val visibleCount = min(Generators.size, highestOwned + 2)
+
+        val generatorRows = ArrayList<GeneratorUi>(visibleCount)
+        val managerRows = ArrayList<ManagerUi>(visibleCount)
+        var teamBadge = false
+
+        for (i in 0 until visibleCount) {
+            val def = Generators.all[i]
+            val gen = gens[i]
+            val owned = gen.owned > 0
+            val cycle = engine.cycleTime(i)
+            val continuous = owned && gen.automated && cycle < CONTINUOUS_CYCLE_SECONDS
+            val count = engine.purchaseCount(i)
+            val cost = engine.costFor(i, count)
+            val from = engine.previousMilestone(gen.owned)
+            val to = engine.nextMilestone(gen.owned)
+
+            generatorRows += GeneratorUi(
+                index = i,
+                name = def.name,
+                icon = def.icon,
+                job = def.job,
+                owned = gen.owned,
+                running = gen.running,
+                automated = gen.automated,
+                continuous = continuous,
+                revenueLabel = when {
+                    !owned -> def.job
+                    continuous -> "+${num(engine.ratePerSecond(i))} / sec"
+                    else -> "+${num(engine.revenuePerCycle(i))}"
+                },
+                timeLabel = when {
+                    !owned || continuous -> ""
+                    gen.running -> Fmt.duration(cycle * (1.0 - gen.progress))
+                    else -> Fmt.duration(cycle)
+                },
+                buyCount = count,
+                costLabel = num(cost),
+                canBuy = engine.canAfford(cost),
+                milestoneFraction = if (to == null) 1f
+                else ((gen.owned - from).toFloat() / (to - from)).coerceIn(0f, 1f),
+                milestoneLabel = if (to == null) "MAX" else "next ×2 at $to",
+            )
+
+            val affordable = owned && !gen.automated && engine.canAfford(def.managerCost)
+            if (affordable) teamBadge = true
+            managerRows += ManagerUi(
+                index = i,
+                name = def.managerName,
+                role = def.managerRole,
+                icon = def.icon,
+                effect = if (owned) "Runs your ${def.name}s on autopilot"
+                else "Build a ${def.name} first",
+                costLabel = num(def.managerCost),
+                affordable = affordable,
+                hired = gen.automated,
+            )
+        }
+
+        val upgradeRows = ArrayList<UpgradeUi>()
+        var researchBadge = false
+        for (def in Upgrades.all) {
+            if (def.id in state.upgrades) continue
+            val global = def.generator == UpgradeDef.ALL
+            if (!global && gens[def.generator].owned == 0) continue
+            val affordable = engine.canAfford(def.cost)
+            if (affordable) researchBadge = true
+            val times = "×${def.multiplier.toInt()}"
+            upgradeRows += UpgradeUi(
+                id = def.id,
+                name = def.name,
+                icon = if (global) "🧠" else Generators.all[def.generator].icon,
+                effect = if (global) "All output $times"
+                else "${Generators.all[def.generator].name} output $times",
+                costLabel = num(def.cost),
+                affordable = affordable,
+            )
+        }
+
+        val pending = engine.pendingCitations()
+        val currentAt = engine.lifetimeForCurrentCitation()
+        val nextAt = engine.lifetimeForNextCitation()
+        val prestige = PrestigeUi(
+            citationsLabel = num(state.citations),
+            bonusLabel = Fmt.percent(state.citations * Balance.CITATION_BONUS),
+            pendingLabel = num(pending),
+            bonusAfterLabel = Fmt.percent((state.citations + pending) * Balance.CITATION_BONUS),
+            canShip = pending >= 1.0,
+            lifetimeLabel = num(state.lifetimeEarnings),
+            nextInLabel = num(max(nextAt - state.lifetimeEarnings, 0.0)),
+            progress = if (nextAt <= currentAt) 0f
+            else ((state.lifetimeEarnings - currentAt) / (nextAt - currentAt)).toFloat().coerceIn(0f, 1f),
+            modelsShipped = state.prestiges,
+        )
+
+        val achievementRows = Achievements.all.map {
+            AchievementUi(it.id, it.name, it.description, it.id in state.achievements)
+        }
+
+        val stats = listOf(
+            StatRow("Parameters this run", num(state.runEarnings)),
+            StatRow("Lifetime parameters", num(state.lifetimeEarnings)),
+            StatRow("Best income", "${num(state.bestIncome)} / sec"),
+            StatRow("Training runs completed", num(state.runsCompleted)),
+            StatRow("Runs started by hand", num(state.taps.toDouble())),
+            StatRow("Models shipped", state.prestiges.toString()),
+            StatRow("Citations", num(state.citations)),
+            StatRow("Viral moments caught", state.eventsCaught.toString()),
+            StatRow("Research this run", "${state.upgrades.size} / ${Upgrades.all.size}"),
+            StatRow("Achievements", "${state.achievements.size} / ${Achievements.all.size}"),
+            StatRow("Time played", Fmt.duration(state.playSeconds)),
+        )
+
+        val boost = state.boost?.let {
+            BoostUi(it.icon, it.title, it.effect, "${ceil(state.boostRemaining).toInt()}s")
+        }
+
+        return UiState(
+            paramsLabel = num(state.params),
+            incomeLabel = num(engine.incomePerSecond()),
+            citationBonusLabel = if (state.citations > 0) Fmt.percent(state.citations * Balance.CITATION_BONUS) else null,
+            showHint = state.lifetimeEarnings < HINT_UNTIL_EARNED && state.prestiges == 0,
+            buyMode = state.buyMode,
+            generators = generatorRows,
+            hiddenGenerators = Generators.size - visibleCount,
+            upgrades = upgradeRows,
+            upgradesOwned = state.upgrades.size,
+            upgradesTotal = Upgrades.all.size,
+            managers = managerRows,
+            prestige = prestige,
+            achievements = achievementRows,
+            achievementsUnlocked = state.achievements.size,
+            achievementBonusLabel = Fmt.percent(state.achievements.size * Balance.ACHIEVEMENT_BONUS),
+            stats = stats,
+            settings = SettingsUi(state.soundOn, state.hapticsOn, state.scientific),
+            boost = boost,
+            eventVisible = state.eventActive,
+            eventFraction = (state.eventRemaining / Balance.EVENT_VISIBLE_SECONDS).toFloat().coerceIn(0f, 1f),
+            researchBadge = researchBadge,
+            teamBadge = teamBadge,
+            releaseBadge = pending >= 1.0,
+        )
+    }
+
+    private companion object {
+        const val UI_REFRESH_SECONDS = 0.1
+        const val AUTOSAVE_SECONDS = 15.0
+        const val OFFLINE_REPORT_SECONDS = 60.0
+        const val BANNER_SECONDS = 3.2
+        const val MAX_QUEUED_BANNERS = 6
+        /** Below this, a run is over before the bar can be read, so show a steady stream. */
+        const val CONTINUOUS_CYCLE_SECONDS = 0.3
+        const val HINT_UNTIL_EARNED = 6.0
+    }
+}

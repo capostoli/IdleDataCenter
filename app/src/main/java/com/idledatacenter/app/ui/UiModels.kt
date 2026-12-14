@@ -1,0 +1,138 @@
+package com.idledatacenter.app.ui
+
+import androidx.compose.runtime.Immutable
+import com.idledatacenter.app.game.BuyMode
+
+/*
+ * Immutable snapshots of the game for the UI. Text is pre-formatted here so that a row only
+ * recomposes when something it actually shows has changed.
+ */
+
+@Immutable
+data class GeneratorUi(
+    val index: Int,
+    val name: String,
+    val icon: String,
+    val job: String,
+    val owned: Int,
+    val running: Boolean,
+    val automated: Boolean,
+    /** Runs finish too fast to animate, so the bar shows a steady stream instead. */
+    val continuous: Boolean,
+    val revenueLabel: String,
+    val timeLabel: String,
+    val buyCount: Int,
+    val costLabel: String,
+    val canBuy: Boolean,
+    val milestoneFraction: Float,
+    val milestoneLabel: String,
+)
+
+@Immutable
+data class UpgradeUi(
+    val id: String,
+    val name: String,
+    val icon: String,
+    val effect: String,
+    val costLabel: String,
+    val affordable: Boolean,
+)
+
+@Immutable
+data class ManagerUi(
+    val index: Int,
+    val name: String,
+    val role: String,
+    val icon: String,
+    val effect: String,
+    val costLabel: String,
+    val affordable: Boolean,
+    val hired: Boolean,
+)
+
+@Immutable
+data class PrestigeUi(
+    val citationsLabel: String,
+    val bonusLabel: String,
+    val pendingLabel: String,
+    val bonusAfterLabel: String,
+    val canShip: Boolean,
+    val lifetimeLabel: String,
+    /** Parameters still to collect before one more citation becomes claimable. */
+    val nextInLabel: String,
+    val progress: Float,
+    val modelsShipped: Int,
+)
+
+@Immutable
+data class AchievementUi(
+    val id: String,
+    val name: String,
+    val description: String,
+    val unlocked: Boolean,
+)
+
+@Immutable
+data class StatRow(val label: String, val value: String)
+
+@Immutable
+data class SettingsUi(
+    val soundOn: Boolean,
+    val hapticsOn: Boolean,
+    val scientific: Boolean,
+)
+
+@Immutable
+data class BoostUi(
+    val icon: String,
+    val title: String,
+    val effect: String,
+    val secondsLabel: String,
+)
+
+@Immutable
+data class UiState(
+    val paramsLabel: String,
+    val incomeLabel: String,
+    val citationBonusLabel: String?,
+    val showHint: Boolean,
+    val buyMode: BuyMode,
+    val generators: List<GeneratorUi>,
+    val hiddenGenerators: Int,
+    val upgrades: List<UpgradeUi>,
+    val upgradesOwned: Int,
+    val upgradesTotal: Int,
+    val managers: List<ManagerUi>,
+    val prestige: PrestigeUi,
+    val achievements: List<AchievementUi>,
+    val achievementsUnlocked: Int,
+    val achievementBonusLabel: String,
+    val stats: List<StatRow>,
+    val settings: SettingsUi,
+    val boost: BoostUi?,
+    val eventVisible: Boolean,
+    val eventFraction: Float,
+    val researchBadge: Boolean,
+    val teamBadge: Boolean,
+    val releaseBadge: Boolean,
+)
+
+/** Shown once when the player comes back after being away. */
+@Immutable
+data class OfflineReport(
+    val awayLabel: String,
+    val earnedLabel: String,
+    val capped: Boolean,
+)
+
+enum class BannerTone { ACHIEVEMENT, BONUS, RELEASE }
+
+/** A short notice that slides in at the top of the screen. */
+@Immutable
+data class Banner(
+    val id: Long,
+    val icon: String,
+    val title: String,
+    val detail: String,
+    val tone: BannerTone,
+)

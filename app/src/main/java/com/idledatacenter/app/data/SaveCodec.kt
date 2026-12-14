@@ -1,0 +1,124 @@
+package com.idledatacenter.app.data
+
+import com.idledatacenter.app.game.Achievements
+import com.idledatacenter.app.game.BoostType
+import com.idledatacenter.app.game.BuyMode
+import com.idledatacenter.app.game.GameState
+import com.idledatacenter.app.game.Upgrades
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Converts a [GameState] to and from the JSON text that is stored on disk. */
+object SaveCodec {
+    const val VERSION = 1
+
+    fun encode(state: GameState): String {
+        val root = JSONObject()
+        root.put("version", VERSION)
+        root.put("params", finite(state.params))
+        root.put("runEarnings", finite(state.runEarnings))
+        root.put("lifetimeEarnings", finite(state.lifetimeEarnings))
+        root.put("citations", finite(state.citations))
+        root.put("citationsClaimed", finite(state.citationsClaimed))
+
+        val gens = JSONArray()
+        for (gen in state.generators) {
+            gens.put(
+                JSONObject()
+                    .put("owned", gen.owned)
+                    .put("progress", finite(gen.progress))
+                    .put("running", gen.running)
+                    .put("automated", gen.automated),
+            )
+        }
+        root.put("generators", gens)
+        root.put("upgrades", JSONArray(state.upgrades.toList()))
+        root.put("achievements", JSONArray(state.achievements.toList()))
+
+        root.put("taps", state.taps)
+        root.put("runsCompleted", finite(state.runsCompleted))
+        root.put("prestiges", state.prestiges)
+        root.put("eventsCaught", state.eventsCaught)
+        root.put("playSeconds", finite(state.playSeconds))
+        root.put("bestIncome", finite(state.bestIncome))
+
+        root.put("boost", state.boost?.name ?: "")
+        root.put("boostRemaining", finite(state.boostRemaining))
+        root.put("nextEventIn", finite(state.nextEventIn))
+        root.put("lastSeen", state.lastSeen)
+
+        root.put("soundOn", state.soundOn)
+        root.put("hapticsOn", state.hapticsOn)
+        root.put("scientific", state.scientific)
+        root.put("buyMode", state.buyMode.name)
+        return root.toString()
+    }
+
+    /** Returns null if the text is not a readable save, so the caller can start a fresh game. */
+    fun decode(text: String): GameState? = try {
+        val root = JSONObject(text)
+        val state = GameState()
+        state.params = root.optDouble("params", 0.0).sane()
+        state.runEarnings = root.optDouble("runEarnings", 0.0).sane()
+        state.lifetimeEarnings = root.optDouble("lifetimeEarnings", 0.0).sane()
+        state.citations = root.optDouble("citations", 0.0).sane()
+        state.citationsClaimed = root.optDouble("citationsClaimed", 0.0).sane()
+
+        val gens = root.optJSONArray("generators")
+        if (gens != null) {
+            for (i in 0 until minOf(gens.length(), state.generators.size)) {
+                val obj = gens.optJSONObject(i) ?: continue
+                val gen = state.generators[i]
+                gen.owned = obj.optInt("owned", 0).coerceAtLeast(0)
+                gen.progress = obj.optDouble("progress", 0.0).sane().coerceIn(0.0, 1.0)
+                gen.running = obj.optBoolean("running", false)
+                gen.automated = obj.optBoolean("automated", false)
+            }
+        }
+        // The first laptop is free; never load into a lab with nothing to tap.
+        if (state.generators[0].owned < 1) state.generators[0].owned = 1
+
+        root.optJSONArray("upgrades")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val id = arr.optString(i)
+                if (id in Upgrades.byId) state.upgrades.add(id)
+            }
+        }
+        val knownAchievements = Achievements.all.map { it.id }.toSet()
+        root.optJSONArray("achievements")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val id = arr.optString(i)
+                if (id in knownAchievements) state.achievements.add(id)
+            }
+        }
+
+        state.taps = root.optLong("taps", 0L).coerceAtLeast(0L)
+        state.runsCompleted = root.optDouble("runsCompleted", 0.0).sane()
+        state.prestiges = root.optInt("prestiges", 0).coerceAtLeast(0)
+        state.eventsCaught = root.optInt("eventsCaught", 0).coerceAtLeast(0)
+        state.playSeconds = root.optDouble("playSeconds", 0.0).sane()
+        state.bestIncome = root.optDouble("bestIncome", 0.0).sane()
+
+        state.boost = BoostType.entries.firstOrNull { it.name == root.optString("boost") }
+        state.boostRemaining = root.optDouble("boostRemaining", 0.0).sane()
+        if (state.boost == null || state.boostRemaining <= 0.0) {
+            state.boost = null
+            state.boostRemaining = 0.0
+        }
+        state.nextEventIn = root.optDouble("nextEventIn", state.nextEventIn).sane()
+        state.lastSeen = root.optLong("lastSeen", 0L)
+
+        state.soundOn = root.optBoolean("soundOn", true)
+        state.hapticsOn = root.optBoolean("hapticsOn", true)
+        state.scientific = root.optBoolean("scientific", false)
+        state.buyMode = BuyMode.entries.firstOrNull { it.name == root.optString("buyMode") } ?: BuyMode.X1
+        state
+    } catch (e: Exception) {
+        null
+    }
+
+    /** JSON cannot hold NaN or infinity. */
+    private fun finite(value: Double): Double = if (value.isFinite()) value else 0.0
+
+    private fun Double.sane(): Double = if (isFinite() && this >= 0.0) this else 0.0
+}

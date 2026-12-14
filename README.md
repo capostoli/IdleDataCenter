@@ -1,0 +1,88 @@
+# Idle Data Center
+
+An idle game for Android where you run an AI lab. Start with one gaming laptop fine-tuning a spam
+filter, collect parameters, and scale all the way up to a Dyson swarm training a superintelligence.
+
+Built with Kotlin and Jetpack Compose. No ads, no network access, no permissions.
+
+<p>
+  <img src="docs/screenshots/lab.png" width="24%" alt="The lab: compute tiers running training jobs" />
+  <img src="docs/screenshots/research.png" width="24%" alt="Research upgrades" />
+  <img src="docs/screenshots/release.png" width="24%" alt="Shipping the model for citations" />
+  <img src="docs/screenshots/achievements.png" width="24%" alt="Achievements" />
+</p>
+
+## How it plays
+
+- **Train.** Tap a piece of compute to start a training run. When it finishes you collect parameters.
+- **Scale.** Spend parameters on more compute. There are ten tiers, from a Gaming Laptop to a
+  Dyson Swarm. Owning 25, 50, 100, 200... of one tier doubles its training speed each time, and
+  reaching a threshold on *every* tier doubles all output.
+- **Automate.** Hire a team member for a tier and it trains on its own, including while the game
+  is closed (up to 24 hours).
+- **Research.** 35 one-off breakthroughs multiply the output of a tier, or of the whole lab.
+- **Catch viral moments.** Every couple of minutes a bonus pops up for a few seconds. Tap it for a
+  Hype Cycle (×7 parameters), an Overclock (×3 speed) or a Compute Grant (instant parameters).
+- **Ship the model.** Reset the lab in exchange for citations. Each citation is a permanent +2% to
+  all output, so every new lab grows faster than the last.
+- **Collect achievements.** 33 of them, each worth a permanent +1%.
+
+Also included: buy ×1 / ×10 / ×100 / MAX, a stats page, sound effects, haptics, scientific notation,
+and autosave.
+
+## Build and run
+
+You need JDK 17 or newer and the Android SDK with platform `android-37.2` and build tools `36.0.0`.
+Android Studio installs both; so does the command-line `sdkmanager`.
+
+Point Gradle at your SDK by creating `local.properties` in the repo root:
+
+```properties
+sdk.dir=/path/to/Android/Sdk
+```
+
+Then, with a device or emulator connected:
+
+```bash
+./gradlew installDebug        # build and install the debug APK
+./gradlew testDebugUnitTest   # run the unit tests
+```
+
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+Debug builds show a **Developer tools** card under More → Settings with buttons to grant parameters
+and trigger a viral moment, which makes it quick to reach the late game while testing.
+
+### Running on an emulator from the command line
+
+```bash
+sdkmanager "platform-tools" "emulator" "platforms;android-37.2" "build-tools;36.0.0" \
+           "system-images;android-36;google_apis;x86_64"
+avdmanager create avd -n IdleDataCenter_Pixel8 -d pixel_8 \
+           -k "system-images;android-36;google_apis;x86_64"
+emulator -avd IdleDataCenter_Pixel8
+```
+
+## Project layout
+
+```
+app/src/main/java/com/idledatacenter/app/
+  game/         Game rules. Pure Kotlin, no Android imports, fully unit tested.
+    Definitions.kt   Compute tiers, upgrades, achievements and balance constants
+    GameState.kt     Everything that gets saved
+    GameEngine.kt    Costs, training runs, multipliers, offline progress, prestige, events
+    Formatting.kt    1234567 -> "1.23M"
+  data/         Save file encoding (JSON in SharedPreferences)
+  audio/        Sound effect playback
+  ui/           Compose screens: Lab, Research, Team, Release, More
+  GameViewModel.kt   Runs the engine every frame and publishes UI snapshots
+app/src/test/   Unit tests for the engine, formatting and save format
+tools/gen_sfx.mjs    Generates the sound effects (node tools/gen_sfx.mjs)
+```
+
+All of the balance lives in `Definitions.kt`, so tuning the game is a matter of editing numbers
+in one file.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

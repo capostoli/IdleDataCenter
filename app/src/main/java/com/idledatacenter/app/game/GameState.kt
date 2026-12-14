@@ -1,0 +1,62 @@
+package com.idledatacenter.app.game
+
+enum class BuyMode(val label: String, val count: Int) {
+    X1("×1", 1),
+    X10("×10", 10),
+    X100("×100", 100),
+    MAX("MAX", 0),
+}
+
+/** A temporary lab-wide bonus handed out by a viral moment. */
+enum class BoostType(val title: String, val icon: String, val effect: String, val duration: Double) {
+    HYPE("Hype Cycle", "🔥", "×7 parameters", 30.0),
+    OVERCLOCK("Overclock", "⚡", "×3 training speed", 45.0),
+}
+
+class GeneratorState(
+    var owned: Int = 0,
+    /** Fraction of the current training run that is done, 0..1. */
+    var progress: Double = 0.0,
+    var running: Boolean = false,
+    var automated: Boolean = false,
+)
+
+/** Everything that gets saved. Plain mutable data: all rules live in [GameEngine]. */
+class GameState {
+    var params = 0.0
+    /** Parameters collected since the last model was shipped. */
+    var runEarnings = 0.0
+    /** Parameters collected across every run. Drives citations. */
+    var lifetimeEarnings = 0.0
+    var citations = 0.0
+    var citationsClaimed = 0.0
+
+    val generators: List<GeneratorState> = List(Generators.size) { GeneratorState() }
+    val upgrades: MutableSet<String> = LinkedHashSet()
+    val achievements: MutableSet<String> = LinkedHashSet()
+
+    var taps = 0L
+    var runsCompleted = 0.0
+    var prestiges = 0
+    var eventsCaught = 0
+    var playSeconds = 0.0
+    var bestIncome = 0.0
+
+    var boost: BoostType? = null
+    var boostRemaining = 0.0
+    var eventActive = false
+    var eventRemaining = 0.0
+    var nextEventIn = Balance.FIRST_EVENT_DELAY
+
+    /** Wall-clock time (epoch millis) the game last ran, for offline progress. 0 = never. */
+    var lastSeen = 0L
+
+    var soundOn = true
+    var hapticsOn = true
+    var scientific = false
+    var buyMode = BuyMode.X1
+
+    init {
+        generators[0].owned = 1
+    }
+}
