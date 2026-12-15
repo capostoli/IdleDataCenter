@@ -13,6 +13,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,7 +44,12 @@ import com.idledatacenter.app.ui.theme.tabular
 
 /** Prestige: ship the model, bank citations, start a new lab. */
 @Composable
-fun ReleaseTab(ui: UiState, onShip: () -> Unit, onBuyPerk: (String) -> Unit) {
+fun ReleaseTab(
+    ui: UiState,
+    onShip: () -> Unit,
+    onBuyPerk: (String) -> Unit,
+    onSwitchPerk: (String, Boolean) -> Unit = { _, _ -> },
+) {
     val prestige = ui.prestige
     var confirming by remember { mutableStateOf(false) }
 
@@ -189,7 +196,7 @@ fun ReleaseTab(ui: UiState, onShip: () -> Unit, onBuyPerk: (String) -> Unit) {
             )
         }
         items(ui.perks, key = { "perk-" + it.id }) { perk ->
-            PerkRow(perk, onBuy = { onBuyPerk(perk.id) })
+            PerkRow(perk, onBuy = { onBuyPerk(perk.id) }, onSwitch = { onSwitchPerk(perk.id, it) })
         }
     }
 
@@ -205,6 +212,14 @@ fun ReleaseTab(ui: UiState, onShip: () -> Unit, onBuyPerk: (String) -> Unit) {
                     Text(
                         "You will gain ${prestige.pendingLabel} citations (bonus becomes ${prestige.bonusAfterLabel}, " +
                             "${prestige.multiplierLabel} output) and your lab starts over.",
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "${prestige.spendableAfterLabel} citations to spend on perks afterwards" +
+                            if (prestige.perksWithinReach.isEmpty()) "." else ", enough for ${readableList(prestige.perksWithinReach)}.",
+                        color = Palette.Violet,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
                     )
                     if (!prestige.recommended) {
                         Spacer(Modifier.height(10.dp))
@@ -231,8 +246,15 @@ fun ReleaseTab(ui: UiState, onShip: () -> Unit, onBuyPerk: (String) -> Unit) {
     }
 }
 
+/** "A", "A or B", "A, B or C": each is within reach, not necessarily all at once. */
+private fun readableList(items: List<String>): String = when (items.size) {
+    0 -> ""
+    1 -> items[0]
+    else -> items.dropLast(1).joinToString(", ") + " or " + items.last()
+}
+
 @Composable
-private fun PerkRow(perk: PerkUi, onBuy: () -> Unit) {
+private fun PerkRow(perk: PerkUi, onBuy: () -> Unit, onSwitch: (Boolean) -> Unit) {
     val owned = perk.current != null
     Panel(borderColor = if (owned) Palette.Violet.copy(alpha = 0.4f) else Palette.Outline) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -264,6 +286,28 @@ private fun PerkRow(perk: PerkUi, onBuy: () -> Unit) {
                         lineHeight = 17.sp,
                     )
                 }
+            }
+        }
+        if (perk.switchedOn != null) {
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (perk.switchedOn) "Buying for you" else "Switched off",
+                    color = if (perk.switchedOn) Palette.Text else Palette.TextDim,
+                    fontSize = 14.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = perk.switchedOn,
+                    onCheckedChange = onSwitch,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Palette.TextOnAccent,
+                        checkedTrackColor = Palette.Violet,
+                        uncheckedThumbColor = Palette.TextDim,
+                        uncheckedTrackColor = Palette.Background,
+                        uncheckedBorderColor = Palette.Outline,
+                    ),
+                )
             }
         }
         if (perk.costLabel != null) {

@@ -3,6 +3,7 @@ package com.idledatacenter.app.game
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -34,6 +35,12 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
     val lastOfflineEarnings = DoubleArray(Generators.size)
 
     val goals = GoalBook(this, random)
+
+    /** Team members the Procurement perk hired since the caller last cleared this. */
+    val procuredHires = ArrayList<Int>()
+    /** Research the Procurement perk bought since the caller last cleared this. */
+    var procuredResearch = 0
+    private var procureTimer = 0.0
 
     // ---------------------------------------------------------------- milestones
 
@@ -76,6 +83,7 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
     fun speedMultiplier(index: Int, withBoost: Boolean = true): Double {
         var mult = 2.0.pow(milestonesReached(state.generators[index].owned))
         if (withBoost && state.boost == BoostType.OVERCLOCK) mult *= 3.0
+        if (withBoost && state.generators[index].rush > 0.0) mult *= Balance.RUSH_SPEED
         return mult
     }
 
@@ -172,6 +180,18 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
         return true
     }
 
+    /**
+     * Tapping compute your team already runs rushes it: double speed for a few seconds, more with
+     * every tap up to a cap. It counts as a tap. Returns false if nobody runs it yet.
+     */
+    fun rush(index: Int): Boolean {
+        val gen = state.generators[index]
+        if (gen.owned == 0 || !gen.automated) return false
+        gen.rush = min(gen.rush + Balance.RUSH_PER_TAP, Balance.RUSH_MAX)
+        state.taps++
+        return true
+    }
+
     /** Scales what team members cost. */
     fun managerCostMultiplier(): Double = Perks.alumniCostMultiplier[perkLevel(Perks.ALUMNI)]
 
@@ -212,16 +232,25 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
     }
 
     /** Hires every affordable team member, cheapest first. Returns how many were hired. */
-    fun hireAll(): Int {
-        var hired = 0
+    fun hireAll(): Int = hireAffordable().size
+
+    /** Hires cheapest first while the lab can pay, and returns who was hired. */
+    private fun hireAffordable(): List<Int> {
+        val hired = ArrayList<Int>()
         while (true) {
-            val next = state.generators.indices
-                .filter { state.generators[it].owned > 0 && !state.generators[it].automated }
-                .minByOrNull { managerCost(it) } ?: break
+            val next = cheapestUnhired() ?: break
             if (!hireManager(next)) break
-            hired++
+            hired += next
         }
         return hired
+    }
+
+    /** The Procurement perk's shopping trip: hires, then (at level 2) research. */
+    private fun procure() {
+        val level = perkLevel(Perks.PROCUREMENT)
+        if (level <= 0 || !state.autoProcure) return
+        procuredHires += hireAffordable()
+        if (level >= 2) procuredResearch += buyAllResearch()
     }
 
     // ---------------------------------------------------------------- simulation
@@ -239,6 +268,17 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
 
     /** Claims a finished goal and pays its reward. Returns what was paid, or 0. */
     fun claimGoal(slot: Int): Double = goals.claim(slot, ::earn)
+
+    /** Seconds of play until a goal can be swapped again; 0 when one can. */
+    fun rerollSecondsLeft(): Double = max(0.0, state.rerollReadyAt - state.playSeconds)
+
+    /** Swaps an unfinished goal for a different one, once every few minutes of play. */
+    fun rerollGoal(slot: Int): Boolean {
+        if (rerollSecondsLeft() > 0.0) return false
+        if (!goals.reroll(slot)) return false
+        state.rerollReadyAt = state.playSeconds + Balance.REROLL_COOLDOWN
+        return true
+    }
 
     /** Advances the live game by [dt] seconds. */
     fun tick(dt: Double) {
@@ -268,7 +308,17 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
             }
         }
 
-        for (i in state.generators.indices) lastTickEarnings[i] = advance(i, dt, withBoost = true)
+        for (i in state.generators.indices) {
+            lastTickEarnings[i] = advance(i, dt, withBoost = true)
+            val gen = state.generators[i]
+            if (gen.rush > 0.0) gen.rush = max(0.0, gen.rush - dt)
+        }
+
+        procureTimer += dt
+        if (procureTimer >= Balance.PROCURE_INTERVAL) {
+            procureTimer = 0.0
+            procure()
+        }
 
         val income = incomePerSecond()
         if (income > state.bestIncome) state.bestIncome = income
@@ -310,9 +360,11 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
         if (elapsed <= 0.0) return 0.0
         var earned = 0.0
         for (i in state.generators.indices) {
+            state.generators[i].rush = 0.0
             lastOfflineEarnings[i] = advance(i, elapsed, withBoost = false)
             earned += lastOfflineEarnings[i]
         }
+        if (earned > 0.0) state.longestAway = max(state.longestAway, elapsed)
         return earned
     }
 
@@ -490,6 +542,7 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
             gen.owned = 0
             gen.progress = 0.0
             gen.running = false
+            gen.rush = 0.0
             if (!keepTeam) gen.automated = false
         }
         state.generators[0].owned = 1

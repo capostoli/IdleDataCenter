@@ -156,6 +156,7 @@ object Achievements {
         AchievementDef("first_run", "Hello, World", "Complete your first training run", 1.0) { it.runsCompleted },
         def("laptop_25", "LAN Party", "Own 25 Gaming Laptops", owns(0, 25)),
         def("laptop_100", "Laptop Farm", "Own 100 Gaming Laptops", owns(0, 100)),
+        def("laptop_1000", "Laptop Landfill", "Own 1,000 Gaming Laptops", owns(0, 1000)),
 
         def("own_1", "Under the Desk", "Build a GPU Workstation", owns(1, 1)),
         def("own_2", "Rack 'Em Up", "Build a Server Rack", owns(2, 1)),
@@ -173,10 +174,11 @@ object Achievements {
         earned("earn_1e12", "Trillion-Parameter Club", 1e12, "1T"),
         earned("earn_1e15", "Frontier Model", 1e15, "1Qa"),
         earned("earn_1e18", "Too Big to Eval", 1e18, "1Qi"),
+        earned("earn_1e21", "Scaling Hypothesis", 1e21, "1Sx"),
         earned("earn_1e24", "Weights of the World", 1e24, "1Sp"),
 
-        AchievementDef("taps_100", "Button Masher", "Start 100 training runs by hand", 100.0) { it.taps.toDouble() },
-        AchievementDef("taps_1000", "Carpal Tunnel", "Start 1,000 training runs by hand", 1_000.0) { it.taps.toDouble() },
+        AchievementDef("taps_100", "Button Masher", "Tap your compute 100 times", 100.0) { it.taps.toDouble() },
+        AchievementDef("taps_1000", "Carpal Tunnel", "Tap your compute 1,000 times", 1_000.0) { it.taps.toDouble() },
 
         AchievementDef("manager_1", "Delegation", "Hire your first team member", 1.0) { s ->
             s.generators.count { it.automated }.toDouble()
@@ -193,20 +195,37 @@ object Achievements {
 
         AchievementDef("prestige_1", "Model Card", "Ship your first model", 1.0) { it.prestiges.toDouble() },
         AchievementDef("prestige_5", "Release Cadence", "Ship 5 models", 5.0) { it.prestiges.toDouble() },
+        AchievementDef("prestige_25", "Continuous Deployment", "Ship 25 models", 25.0) { it.prestiges.toDouble() },
+        AchievementDef("ship_fast", "Move Fast", "Ship a model within 10 minutes of starting its lab", 1.0) {
+            if (it.fastestShip > 0.0 && it.fastestShip <= 600.0) 1.0 else 0.0
+        },
+        AchievementDef("perks_all", "Fully Vested", "Own every perk", Perks.all.size.toDouble()) { s ->
+            s.perks.count { it.value > 0 }.toDouble()
+        },
 
         AchievementDef("event_1", "Going Viral", "Catch a viral moment", 1.0) { it.eventsCaught.toDouble() },
         AchievementDef("event_10", "Hype Surfer", "Catch 10 viral moments", 10.0) { it.eventsCaught.toDouble() },
+        AchievementDef("event_50", "Trendsetter", "Catch 50 viral moments", 50.0) { it.eventsCaught.toDouble() },
 
         AchievementDef("goal_10", "Goal Getter", "Complete 10 goals", 10.0) { it.goalsCompleted.toDouble() },
         AchievementDef("goal_50", "OKRs Exceeded", "Complete 50 goals", 50.0) { it.goalsCompleted.toDouble() },
+        AchievementDef("goal_200", "Overachiever", "Complete 200 goals", 200.0) { it.goalsCompleted.toDouble() },
+        AchievementDef("streak_7", "Creature of Habit", "Collect the daily grant seven days in a row", 7.0) {
+            it.dailyStreak.toDouble()
+        },
+        AchievementDef("away_8h", "Sleep Is for Humans", "Come back to a lab that trained for 8 hours without you", 8 * 3600.0) {
+            it.longestAway
+        },
 
         AchievementDef("final", "Superintelligence", "Finish the Superintelligence project", 1.0) {
             if (it.finalDone || it.paradigms > 0) 1.0 else 0.0
         },
         AchievementDef("paradigm", "Paradigm Shift", "Begin a new paradigm", 1.0) { it.paradigms.toDouble() },
+        AchievementDef("paradigm_3", "Structure of Revolutions", "Reach the third paradigm", 2.0) { it.paradigms.toDouble() },
 
         def("all_25", "Vertical Integration", "Own 25 of every kind of compute", everyGenerator(25)),
         def("all_100", "Compute Overhang", "Own 100 of every kind of compute", everyGenerator(100)),
+        def("all_200", "Overprovisioned", "Own 200 of every kind of compute", everyGenerator(200)),
 
         AchievementDef("play_1h", "Long Training Run", "Play for one hour", 3_600.0) { it.playSeconds },
     )
@@ -266,4 +285,15 @@ object Balance {
     const val GOAL_REWARD_MINIMUM = 50.0
     /** Before automation, goals pay on this share of what tapping everything nonstop would earn. */
     const val GOAL_POTENTIAL_SHARE = 0.3
+    /** Seconds of play between goal swaps. */
+    const val REROLL_COOLDOWN = 300.0
+
+    /** Rushing: each tap on compute your team runs adds this many seconds of double speed... */
+    const val RUSH_PER_TAP = 1.5
+    /** ...up to this many. */
+    const val RUSH_MAX = 8.0
+    const val RUSH_SPEED = 2.0
+
+    /** How often the Procurement perk goes shopping, in seconds. */
+    const val PROCURE_INTERVAL = 1.0
 }

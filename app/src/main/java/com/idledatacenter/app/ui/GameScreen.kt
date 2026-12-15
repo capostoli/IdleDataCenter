@@ -23,6 +23,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -64,6 +65,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.flow.drop
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.Animatable
@@ -103,6 +106,7 @@ import com.idledatacenter.app.GameViewModel
 import com.idledatacenter.app.Haptic
 import com.idledatacenter.app.game.BuyMode
 import com.idledatacenter.app.game.next
+import com.idledatacenter.app.game.Perks
 import com.idledatacenter.app.ui.theme.Palette
 import com.idledatacenter.app.ui.theme.tabular
 
@@ -151,6 +155,17 @@ fun GameScreen(viewModel: GameViewModel) {
     val fx = remember { Fx() }
     fx.enabled = !reduceMotion
     LaunchedEffect(viewModel) { viewModel.fxEvents.collect(fx::play) }
+    // A tinkle when the first parameters of a stream land; the rest of the stream stays quiet.
+    LaunchedEffect(viewModel, fx) {
+        var lastTinkle = 0L
+        snapshotFlow { fx.arrivals.intValue }.drop(1).collect {
+            val now = System.nanoTime()
+            if (now - lastTinkle > 500_000_000L) {
+                lastTinkle = now
+                viewModel.playCoins()
+            }
+        }
+    }
 
     // The game loop: one engine step per display frame.
     LaunchedEffect(viewModel) {
@@ -222,10 +237,17 @@ fun GameScreen(viewModel: GameViewModel) {
                                 onClaimGoal = viewModel::claimGoal,
                                 onTrainFinal = viewModel::trainSuperintelligence,
                                 onShiftParadigm = { confirmingShift = true },
+                                onSwapGoal = viewModel::swapGoal,
+                                onDetails = viewModel::showDetails,
                             )
                             Tab.RESEARCH -> ResearchTab(ui, onBuy = viewModel::buyUpgrade, onBuyAll = viewModel::buyAllResearch)
                             Tab.TEAM -> TeamTab(ui, onHire = viewModel::hireManager, onHireAll = viewModel::hireAll)
-                            Tab.RELEASE -> ReleaseTab(ui, onShip = viewModel::shipModel, onBuyPerk = viewModel::buyPerk)
+                            Tab.RELEASE -> ReleaseTab(
+                                ui,
+                                onShip = viewModel::shipModel,
+                                onBuyPerk = viewModel::buyPerk,
+                                onSwitchPerk = { id, on -> if (id == Perks.PROCUREMENT) viewModel.setAutoProcure(on) },
+                            )
                             Tab.MORE -> MoreTab(
                                 ui = ui,
                                 isDebuggable = viewModel.isDebuggable,
@@ -270,6 +292,9 @@ fun GameScreen(viewModel: GameViewModel) {
             FxLayer(fx)
         }
 
+        ui.detail?.let { detail ->
+            GeneratorDetailSheet(detail, onDismiss = viewModel::hideDetails)
+        }
         viewModel.offlineReport?.let { report ->
             OfflineDialog(report, scientific = ui.settings.scientific, onDismiss = viewModel::dismissOfflineReport)
         }
@@ -531,12 +556,23 @@ private fun DailyDialog(daily: DailyUi, onCollect: () -> Unit) {
 
 // ------------------------------------------------------------------------ header
 
+/** Header glow for each era, garage to stellar. */
+private val EraTints = listOf(
+    Color(0xFF14203F),
+    Color(0xFF0F2A3C),
+    Color(0xFF1B1E4D),
+    Color(0xFF2A1A4C),
+    Color(0xFF3A1F3E),
+)
+
 @Composable
 private fun Header(ui: UiState, headline: String, showBuyMode: Boolean, onCycleBuyMode: () -> Unit) {
+    // The header's glow shifts colour as the lab grows: garage navy to stellar plum.
+    val eraTint by animateColorAsState(EraTints[ui.era.coerceIn(0, EraTints.size - 1)], tween(1200), label = "era")
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color(0xFF14203F), Palette.Background)))
+            .background(Brush.verticalGradient(listOf(eraTint, Palette.Background)))
             .statusBarsPadding()
             .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
     ) {

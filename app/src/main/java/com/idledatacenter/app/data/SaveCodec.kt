@@ -6,6 +6,8 @@ import com.idledatacenter.app.game.BuyMode
 import com.idledatacenter.app.game.GameState
 import com.idledatacenter.app.game.Goal
 import com.idledatacenter.app.game.GoalKind
+import com.idledatacenter.app.game.JournalEntry
+import com.idledatacenter.app.game.JournalKind
 import com.idledatacenter.app.game.Perks
 import com.idledatacenter.app.game.Upgrades
 import org.json.JSONArray
@@ -54,6 +56,21 @@ object SaveCodec {
         root.put("goalsCompleted", state.goalsCompleted)
         root.put("highestTierEver", state.highestTierEver)
         root.put("tipsShown", JSONArray(state.tipsShown.toList()))
+        val journal = JSONArray()
+        for (entry in state.journal) {
+            journal.put(
+                JSONObject()
+                    .put("time", entry.time)
+                    .put("kind", entry.kind.name)
+                    .put("title", entry.title)
+                    .put("text", entry.text)
+                    .put("index", entry.index),
+            )
+        }
+        root.put("journal", journal)
+        root.put("rerollReadyAt", finite(state.rerollReadyAt))
+        root.put("autoProcure", state.autoProcure)
+        root.put("longestAway", finite(state.longestAway))
 
         root.put("insights", state.insights)
         root.put("paradigms", state.paradigms)
@@ -146,6 +163,18 @@ object SaveCodec {
         root.optJSONArray("tipsShown")?.let { arr ->
             for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotEmpty() }?.let(state.tipsShown::add)
         }
+        root.optJSONArray("journal")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val kind = JournalKind.entries.firstOrNull { it.name == obj.optString("kind") } ?: continue
+                // A kind of compute for TIER entries, a perk's place in the list for PERK entries.
+                val index = obj.optInt("index", -1).takeIf { it in 0..99 } ?: -1
+                state.journal += JournalEntry(obj.optLong("time", 0L).coerceAtLeast(0L), kind, obj.optString("title"), obj.optString("text"), index)
+            }
+        }
+        state.rerollReadyAt = root.optDouble("rerollReadyAt", 0.0).sane()
+        state.autoProcure = root.optBoolean("autoProcure", true)
+        state.longestAway = root.optDouble("longestAway", 0.0).sane()
 
         state.insights = root.optInt("insights", 0).coerceAtLeast(0)
         state.paradigms = root.optInt("paradigms", 0).coerceAtLeast(0)

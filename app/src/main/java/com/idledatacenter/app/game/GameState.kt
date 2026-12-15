@@ -24,6 +24,23 @@ class GeneratorState(
     var progress: Double = 0.0,
     var running: Boolean = false,
     var automated: Boolean = false,
+    /** Seconds of rush left: tapping compute your team runs doubles its speed for a while. Not saved. */
+    var rush: Double = 0.0,
+)
+
+/** What a journal entry is about, which picks its picture. */
+enum class JournalKind { START, TIER, SHIP, PERK, FINAL, PARADIGM }
+
+/**
+ * One line in the lab journal. [time] is wall-clock epoch millis, or 0 for entries written
+ * from an older save, whose dates are unknown. [index] is the kind of compute for TIER entries.
+ */
+data class JournalEntry(
+    val time: Long,
+    val kind: JournalKind,
+    val title: String,
+    val text: String,
+    val index: Int = -1,
 )
 
 /** Everything that gets saved. Plain mutable data: all rules live in [GameEngine]. */
@@ -51,6 +68,12 @@ class GameState {
     var highestTierEver = 0
     /** One-time tips the player has already seen. */
     val tipsShown: MutableSet<String> = LinkedHashSet()
+    /** The lab journal, oldest first. */
+    val journal: MutableList<JournalEntry> = ArrayList()
+    /** [playSeconds] at which a goal can be swapped again. */
+    var rerollReadyAt = 0.0
+    /** The Procurement perk is buying for you. The player can switch it off. */
+    var autoProcure = true
 
     /** Local calendar day (days since the epoch) the daily grant was last collected. */
     var lastDailyDay = NEVER
@@ -80,6 +103,8 @@ class GameState {
     /** Quickest lab-to-ship time so far, or 0 before the first ship. */
     var fastestShip = 0.0
     var bestIncome = 0.0
+    /** Longest time away that paid out, in seconds. */
+    var longestAway = 0.0
 
     var boost: BoostType? = null
     var boostRemaining = 0.0

@@ -28,6 +28,8 @@ data class GeneratorUi(
     val milestoneLabel: String,
     /** "45s": how long until the lab can afford the next purchase, or null. */
     val etaLabel: String? = null,
+    /** Share of the rush still to run, 0 when not rushed. */
+    val rush: Float = 0f,
 )
 
 @Immutable
@@ -82,6 +84,10 @@ data class PrestigeUi(
     val paceLabel: String?,
     /** Quickest ship so far, or null before the first. */
     val fastestLabel: String?,
+    /** Citations there would be to spend after shipping now. */
+    val spendableAfterLabel: String = "",
+    /** Perks (or next levels) shipping now would newly make affordable, by name, or empty. */
+    val perksWithinReach: List<String> = emptyList(),
 )
 
 /** A permanent perk in the Release tab, bought with citations. */
@@ -100,6 +106,8 @@ data class PerkUi(
     val next: String?,
     val costLabel: String?,
     val affordable: Boolean,
+    /** For a perk that does something on its own: whether it is switched on. Null otherwise. */
+    val switchedOn: Boolean? = null,
 )
 
 /** Progress toward owning N of every kind of compute, which doubles all output. */
@@ -134,6 +142,34 @@ data class GoalUi(
     val progressLabel: String,
     val done: Boolean,
     val rewardLabel: String,
+    /** The goal can be swapped for another right now. */
+    val canSwap: Boolean = false,
+)
+
+/** One line of the lab journal. */
+@Immutable
+data class JournalUi(
+    val key: Int,
+    /** Picture number in [Arts]. */
+    val art: Int,
+    val title: String,
+    val text: String,
+    /** "Dec 14, 8:31 PM", or "Before the journal" for entries backfilled from an older save. */
+    val timeLabel: String,
+)
+
+/** Everything the compute details sheet shows. */
+@Immutable
+data class GeneratorDetailUi(
+    val index: Int,
+    val name: String,
+    val job: String,
+    val owned: Int,
+    val facts: List<StatRow>,
+    /** Speed milestones around the current count, and whether each is reached. */
+    val milestones: List<Pair<Int, Boolean>>,
+    /** The story line from when it was first built, or null before that. */
+    val story: String?,
 )
 
 @Immutable
@@ -207,6 +243,15 @@ data class UiState(
     val finalProject: FinalProjectUi?,
     /** "Garage era": how far along this lab is. */
     val eraLabel: String,
+    /** 0..4, the era's number, which tints the header. */
+    val era: Int = 0,
+    /** "New swap in 4:12" while goal swaps are cooling down, or null when one is ready. */
+    val swapLabel: String? = null,
+    /** Income readings, oldest first, a few seconds apart. */
+    val incomeHistory: List<Double> = emptyList(),
+    val journal: List<JournalUi> = emptyList(),
+    /** The compute whose details sheet is open, or null. */
+    val detail: GeneratorDetailUi? = null,
 )
 
 /** The Superintelligence project that ends a paradigm. */

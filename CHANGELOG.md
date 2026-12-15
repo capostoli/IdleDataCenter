@@ -222,3 +222,37 @@ short list.
 71. **The daily grant's seventh day** shows the hype flame instead of an emoji.
 72. **Art pipeline:** `build_icons.py --webp DIR` writes the 256 px WebPs straight into the app's
     resources; the README lists all 26 models.
+
+## Round 12: new features
+
+73. **Rush.** Tapping the icon of compute your team already runs doubles its speed for a few
+    seconds; each tap adds 1.5 s, up to 8 s. An amber ring drains around the icon and the card
+    says RUSH ×2. It never applies while you are away. Tapping goals now read "Tap your compute
+    30 times" and count rushes too, so they no longer go stale once the whole team is hired.
+74. **Procurement perk** (60 and 250 citations). Level 1 hires each team member the moment you
+    can afford them, with a banner saying who; level 2 also buys research the moment you can,
+    quietly. A switch on the perk turns it off and on.
+75. **Swap a goal.** Each unfinished goal has a swap button that trades it for a different goal,
+    once every five minutes of play. The goal card shows the wait.
+76. **Compute details.** Tapping a compute card's name opens a sheet: how long a run takes, what
+    it pays, its share of income, its speed and output multipliers, research bought, who runs
+    it, the next speed milestones, and the story line from when it was first built.
+77. **Lab journal** (More → Journal): every new kind of compute with its story, each shipped
+    model (citations, time in the lab, quickest yet), perks, the Superintelligence and paradigm
+    shifts, dated. Older saves start it with what they already built, marked "Before the
+    journal". The More tab's first section is now called Awards so four sections fit.
+78. **Income chart** in Stats: the last ten minutes of income, a reading every five seconds.
+79. **The ship dialog says what comes next:** how many citations you will have to spend, and
+    which perks shipping puts within reach.
+80. **Eleven new achievements:** Laptop Landfill (1,000 laptops), Scaling Hypothesis (1Sx
+    parameters), Continuous Deployment (25 ships), Move Fast (ship within 10 minutes of a lab
+    starting), Fully Vested (every perk), Trendsetter (50 viral moments), Overachiever (200
+    goals), Creature of Habit (a seven-day daily streak), Sleep Is for Humans (a lab that
+    trained 8 hours without you), Structure of Revolutions (the third paradigm) and
+    Overprovisioned (200 of every kind of compute).
+81. **Five new sounds,** made by `tools/gen_sfx.mjs` like the rest: a rocket lift-off with the
+    launch scene, a rising warp for a new paradigm, a chime for perks, a light tick for each
+    rush tap, and coins tinkling when parameters land in the counter. The first seven sounds
+    are byte-for-byte unchanged.
+82. **Era colours.** The header's glow shifts with the era: garage navy, startup teal,
+    hyperscaler indigo, megaproject violet, stellar plum.

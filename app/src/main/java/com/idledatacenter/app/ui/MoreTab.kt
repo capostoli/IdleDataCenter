@@ -3,6 +3,7 @@ package com.idledatacenter.app.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.idledatacenter.app.game.Fmt
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,12 +45,13 @@ import com.idledatacenter.app.ui.theme.Palette
 import com.idledatacenter.app.ui.theme.tabular
 
 private enum class MoreSection(val label: String) {
-    ACHIEVEMENTS("Achievements"),
+    ACHIEVEMENTS("Awards"),
     STATS("Stats"),
+    JOURNAL("Journal"),
     SETTINGS("Settings"),
 }
 
-/** Everything that is not the core loop: achievements, statistics and settings. */
+/** Everything that is not the core loop: achievements, statistics, the journal and settings. */
 @Composable
 fun MoreTab(
     ui: UiState,
@@ -82,7 +93,7 @@ fun MoreTab(
             MoreSection.ACHIEVEMENTS -> {
                 item(key = "achievements-title") {
                     SectionTitle(
-                        title = "${ui.achievementsUnlocked} of ${ui.achievements.size} unlocked",
+                        title = "${ui.achievementsUnlocked} of ${ui.achievements.size} achievements",
                         subtitle = "Each achievement adds +1% to all output. " +
                             "Current bonus: ${ui.achievementBonusLabel}.",
                     )
@@ -93,6 +104,12 @@ fun MoreTab(
             }
 
             MoreSection.STATS -> {
+                item(key = "income-chart") {
+                    Panel {
+                        Text("Income", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        IncomeChart(ui.incomeHistory, ui.settings.scientific)
+                    }
+                }
                 item(key = "stats") {
                     Panel {
                         for (row in ui.stats) FactRow(row.label, row.value)
@@ -130,6 +147,16 @@ fun MoreTab(
                         for (row in ui.multipliers) FactRow(row.label, row.value, Palette.Teal)
                     }
                 }
+            }
+
+            MoreSection.JOURNAL -> {
+                item(key = "journal-title") {
+                    SectionTitle(
+                        title = "Lab journal",
+                        subtitle = "New compute, shipped models, perks and paradigms, newest first.",
+                    )
+                }
+                items(ui.journal, key = { "journal-" + it.key }) { entry -> JournalRow(entry) }
             }
 
             MoreSection.SETTINGS -> {
@@ -341,6 +368,81 @@ private fun AchievementRow(achievement: AchievementUi) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun JournalRow(entry: JournalUi) {
+    Panel {
+        Row(verticalAlignment = Alignment.Top) {
+            ArtImage(entry.art, 40.dp)
+            Column(modifier = Modifier.padding(start = 12.dp)) {
+                Text(entry.timeLabel, color = Palette.TextDim, fontSize = 11.sp, letterSpacing = 0.4.sp)
+                Text(entry.title, color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(entry.text, color = Palette.TextDim, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+        }
+    }
+}
+
+/**
+ * The lab's income over the last few minutes, as a line with a soft fill. Readings come every
+ * few seconds while the game is open; the chart starts empty each time the app does.
+ */
+@Composable
+private fun IncomeChart(samples: List<Double>, scientific: Boolean) {
+    if (samples.size < 2) {
+        Text(
+            text = "A reading every few seconds while you play. Check back in a minute.",
+            color = Palette.TextDim,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        return
+    }
+    val peak = samples.max()
+    Row(modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp)) {
+        Text(
+            "Last ${Fmt.duration(samples.size * 5.0)}",
+            color = Palette.TextDim,
+            fontSize = 12.sp,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            "peak ${Fmt.number(peak, scientific)} / sec",
+            color = Palette.Teal,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.bodySmall.tabular(),
+        )
+    }
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(86.dp)
+            .semantics { contentDescription = "Income chart, peak ${Fmt.number(peak, scientific)} per second" },
+    ) {
+        // Headroom above the peak, so a steady income is not a line along the top edge.
+        val top = if (peak > 0.0) peak * 1.2 else 1.0
+        val stepX = size.width / (samples.size - 1)
+        val pad = 3.dp.toPx()
+        fun y(v: Double) = pad + (size.height - 2 * pad) * (1f - (v / top).toFloat().coerceIn(0f, 1f))
+        val line = Path()
+        samples.forEachIndexed { i, v -> if (i == 0) line.moveTo(0f, y(v)) else line.lineTo(i * stepX, y(v)) }
+        val fill = Path().apply {
+            addPath(line)
+            lineTo(size.width, size.height)
+            lineTo(0f, size.height)
+            close()
+        }
+        // Faint guides at the top, middle and bottom.
+        for (k in 0..2) {
+            val gy = pad + (size.height - 2 * pad) * k / 2f
+            drawLine(Palette.Outline.copy(alpha = 0.5f), Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
+        }
+        drawPath(fill, Brush.verticalGradient(listOf(Palette.Teal.copy(alpha = 0.28f), Palette.Teal.copy(alpha = 0f))))
+        drawPath(line, Palette.Teal, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawCircle(Palette.Teal, radius = 3.5.dp.toPx(), center = Offset(size.width, y(samples.last())))
     }
 }
 

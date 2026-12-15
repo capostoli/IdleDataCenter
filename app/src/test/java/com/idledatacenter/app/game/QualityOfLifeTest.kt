@@ -84,15 +84,15 @@ class QualityOfLifeTest {
     }
 
     @Test
-    fun `a tapping goal is swapped out once every kind of compute is automated`() {
+    fun `a tapping goal stays on offer once every kind of compute is automated, since rushing counts`() {
         val engine = newEngine()
         val s = engine.state
         s.goals.clear()
         s.goals += Goal(GoalKind.TAPS, -1, 0.0, 30.0)
-        assertFalse(engine.goals.retireImpossible())
         for (gen in s.generators) if (gen.owned > 0) gen.automated = true
-        assertTrue(engine.goals.retireImpossible())
-        assertTrue(s.goals.none { it.kind == GoalKind.TAPS })
+        assertFalse(engine.goals.retireImpossible())
+        repeat(30) { assertTrue(engine.rush(0)) }
+        assertTrue(engine.goals.isDone(s.goals.single()))
     }
 
     @Test

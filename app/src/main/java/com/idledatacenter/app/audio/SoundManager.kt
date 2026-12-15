@@ -13,6 +13,11 @@ enum class Sfx(val resId: Int, val volume: Float) {
     BONUS(R.raw.sfx_bonus, 0.8f),
     ACHIEVEMENT(R.raw.sfx_achievement, 0.8f),
     PRESTIGE(R.raw.sfx_prestige, 0.9f),
+    LAUNCH(R.raw.sfx_launch, 1.0f),
+    WARP(R.raw.sfx_warp, 0.9f),
+    PERK(R.raw.sfx_perk, 0.8f),
+    RUSH(R.raw.sfx_rush, 0.6f),
+    COINS(R.raw.sfx_coins, 0.7f),
 }
 
 /** Plays the short sound effects. Everything is preloaded so playback is instant. */

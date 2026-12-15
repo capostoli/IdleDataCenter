@@ -12,6 +12,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -79,6 +84,8 @@ fun LabTab(
     onClaimGoal: (Int) -> Unit,
     onTrainFinal: () -> Unit = {},
     onShiftParadigm: () -> Unit = {},
+    onSwapGoal: (Int) -> Unit = {},
+    onDetails: (Int) -> Unit = {},
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -86,7 +93,7 @@ fun LabTab(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (ui.goals.isNotEmpty()) {
-            item(key = "goals") { GoalsCard(ui.goals, onClaimGoal) }
+            item(key = "goals") { GoalsCard(ui.goals, ui.swapLabel, onClaimGoal, onSwapGoal) }
         }
         items(ui.generators, key = { it.index }) { generator ->
             GeneratorCard(
@@ -97,6 +104,7 @@ fun LabTab(
                 showTapHint = ui.showHint && generator.index == 0,
                 onRun = onRun,
                 onBuy = onBuy,
+                onDetails = onDetails,
             )
         }
 
@@ -132,9 +140,11 @@ private fun GeneratorCard(
     showTapHint: Boolean,
     onRun: (Int) -> Unit,
     onBuy: (Int) -> Unit,
+    onDetails: (Int) -> Unit,
 ) {
     val owned = generator.owned > 0
-    val canTap = owned && !generator.automated
+    // Manual compute starts a run; compute the team runs gets rushed.
+    val canTap = owned
 
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -147,7 +157,9 @@ private fun GeneratorCard(
                     name = generator.name,
                     dimmed = !owned,
                     canTap = canTap,
-                    inviting = canTap && !generator.running,
+                    automated = generator.automated,
+                    rush = generator.rush,
+                    inviting = canTap && !generator.automated && !generator.running,
                     burst = burst,
                     onClick = { onRun(generator.index) },
                 )
@@ -163,16 +175,32 @@ private fun GeneratorCard(
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = generator.name,
-                        color = if (owned) Palette.Text else Palette.TextDim,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (owned && generator.automated) Tag("AUTO", Palette.Teal)
+                    // The name opens the details sheet; the small "i" says so.
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(role = Role.Button, onClick = hapticClick { onDetails(generator.index) })
+                            .semantics { contentDescription = "Details for ${generator.name}" }
+                            .padding(vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = generator.name,
+                            color = if (owned) Palette.Text else Palette.TextDim,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        InfoDot()
+                    }
+                    when {
+                        owned && generator.rush > 0f -> Tag("RUSH ×2", Palette.Amber)
+                        owned && generator.automated -> Tag("AUTO", Palette.Teal)
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
 
@@ -317,10 +345,14 @@ private fun RunButton(
     name: String,
     dimmed: Boolean,
     canTap: Boolean,
+    automated: Boolean,
+    rush: Float,
     inviting: Boolean,
     burst: IntState,
     onClick: () -> Unit,
 ) {
+    // How much rush is left, eased between the snapshots the screen gets ten times a second.
+    val rushLeft by animateFloatAsState(rush, tween(110, easing = LinearEasing), label = "rush")
     // A slow pulse on the ring says "tap me" while a manual generator sits idle.
     val pulse: State<Float> = if (inviting) {
         rememberInfiniteTransition(label = "invite").animateFloat(
@@ -334,7 +366,7 @@ private fun RunButton(
     }
     val ring = when {
         inviting -> Palette.Teal
-        canTap -> Palette.TealDeep
+        canTap && !automated -> Palette.TealDeep
         else -> Palette.Outline
     }
 
@@ -363,6 +395,19 @@ private fun RunButton(
                     radius = size.minDimension / 2 - 1.5.dp.toPx(),
                     style = Stroke(width = 3.dp.toPx()),
                 )
+                if (rushLeft > 0f) {
+                    // The rush drains around the ring.
+                    val stroke = 3.dp.toPx()
+                    drawArc(
+                        color = Palette.Amber,
+                        startAngle = -90f,
+                        sweepAngle = 360f * rushLeft,
+                        useCenter = false,
+                        topLeft = Offset(stroke / 2, stroke / 2),
+                        size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                }
                 val s = spark.value
                 if (s < 1f) {
                     val r0 = size.minDimension / 2
@@ -393,7 +438,9 @@ private fun RunButton(
                             role = Role.Button,
                             onClick = hapticClick(onClick),
                         )
-                        .semantics { contentDescription = "Start a training run on $name" }
+                        .semantics {
+                            contentDescription = if (automated) "Rush your $name: double speed for a few seconds" else "Start a training run on $name"
+                        }
                 } else {
                     Modifier
                 },
@@ -406,26 +453,83 @@ private fun RunButton(
 
 /** Three short objectives with rewards, so there is always a next thing to aim for. */
 @Composable
-private fun GoalsCard(goals: List<GoalUi>, onClaim: (Int) -> Unit) {
+private fun GoalsCard(goals: List<GoalUi>, swapLabel: String?, onClaim: (Int) -> Unit, onSwap: (Int) -> Unit) {
     Panel(borderColor = if (goals.any { it.done }) Palette.Amber.copy(alpha = 0.6f) else Palette.Outline) {
-        Text(
-            text = "GOALS",
-            color = Palette.TextDim,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 1.6.sp,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "GOALS",
+                color = Palette.TextDim,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 1.6.sp,
+                modifier = Modifier.weight(1f),
+            )
+            if (swapLabel != null) {
+                Text(swapLabel, color = Palette.TextDim, fontSize = 10.sp, style = MaterialTheme.typography.labelSmall.tabular())
+            }
+        }
         for (goal in goals) {
             key(goal.slot, goal.text) {
                 Spacer(Modifier.height(6.dp))
-                GoalRow(goal, onClaim)
+                GoalRow(goal, onClaim, onSwap)
+            }
+        }
+    }
+}
+
+/** A small circled "i": this name opens more detail. */
+@Composable
+private fun InfoDot() {
+    Box(
+        modifier = Modifier
+            .size(15.dp)
+            .border(1.2.dp, Palette.TextDim.copy(alpha = 0.6f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("i", color = Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold, lineHeight = 9.sp)
+    }
+}
+
+/** Two arrows chasing each other round: swap this goal for another. */
+@Composable
+private fun SwapButton(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .padding(start = 6.dp)
+            .size(30.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = hapticClick(onClick))
+            .semantics { contentDescription = "Swap this goal for another" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(16.dp)) {
+            val stroke = 1.7.dp.toPx()
+            val color = Palette.TextDim
+            val inset = stroke
+            val arcSize = androidx.compose.ui.geometry.Size(size.width - 2 * inset, size.height - 2 * inset)
+            for (start in listOf(200f, 20f)) {
+                drawArc(color, start, 130f, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+                // An arrowhead at the end of each arc, pointing the way it turns.
+                val a = Math.toRadians((start + 130f).toDouble())
+                val r = arcSize.width / 2
+                val end = Offset(center.x + (r * cos(a)).toFloat(), center.y + (r * sin(a)).toFloat())
+                val along = Offset(-sin(a).toFloat(), cos(a).toFloat())
+                val out = Offset(cos(a).toFloat(), sin(a).toFloat())
+                val h = 3.6.dp.toPx()
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(end.x + along.x * h, end.y + along.y * h)
+                    lineTo(end.x + out.x * h * 0.85f, end.y + out.y * h * 0.85f)
+                    lineTo(end.x - out.x * h * 0.85f, end.y - out.y * h * 0.85f)
+                    close()
+                }
+                drawPath(path, color)
             }
         }
     }
 }
 
 @Composable
-private fun GoalRow(goal: GoalUi, onClaim: (Int) -> Unit) {
+private fun GoalRow(goal: GoalUi, onClaim: (Int) -> Unit, onSwap: (Int) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         // Fixed height: a Claim button appearing must not push the compute cards under the finger.
@@ -485,6 +589,8 @@ private fun GoalRow(goal: GoalUi, onClaim: (Int) -> Unit) {
                 style = MaterialTheme.typography.labelMedium.tabular(),
                 textAlign = TextAlign.End,
             )
+            // The swap button's space stays while swaps cool down, so rewards never jump sideways.
+            if (goal.canSwap) SwapButton { onSwap(goal.slot) } else Spacer(Modifier.width(36.dp))
         }
     }
 }

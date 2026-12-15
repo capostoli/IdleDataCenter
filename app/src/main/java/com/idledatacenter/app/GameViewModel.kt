@@ -27,6 +27,9 @@ import com.idledatacenter.app.game.GameState
 import com.idledatacenter.app.game.Generators
 import com.idledatacenter.app.game.GoalBook
 import com.idledatacenter.app.game.GoalKind
+import com.idledatacenter.app.game.JournalEntry
+import com.idledatacenter.app.game.JournalKind
+import com.idledatacenter.app.game.Milestones
 import com.idledatacenter.app.game.News
 import com.idledatacenter.app.game.OutcomeKind
 import com.idledatacenter.app.game.Perks
@@ -45,7 +48,9 @@ import com.idledatacenter.app.ui.FinalProjectUi
 import com.idledatacenter.app.ui.Fx
 import com.idledatacenter.app.ui.FxEvent
 import com.idledatacenter.app.ui.OfflineRow
+import com.idledatacenter.app.ui.GeneratorDetailUi
 import com.idledatacenter.app.ui.GeneratorUi
+import com.idledatacenter.app.ui.JournalUi
 import com.idledatacenter.app.ui.GoalUi
 import com.idledatacenter.app.ui.LabBonusUi
 import com.idledatacenter.app.ui.ManagerUi
@@ -79,6 +84,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         engine.goals.refill()
+        startJournal()
     }
 
     /** True for debug builds; unlocks the developer tools in Settings. */
@@ -105,6 +111,20 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Per-generator run progress (0..1), written every frame and read only while drawing. */
     val progress: List<MutableFloatState> = List(Generators.size) { mutableFloatStateOf(0f) }
+
+    /** Income readings for the Stats chart, oldest first. Not saved. */
+    private val incomeSamples = ArrayDeque<Double>()
+    private var incomeSnapshot: List<Double> = emptyList()
+    private var sampleTimer = 0.0
+    /** What the header last showed as income, which is what the chart samples. */
+    private var lastIncome = 0.0
+
+    /** The journal as the UI shows it, newest first; rebuilt only when an entry is added. */
+    private var journalCache: List<JournalUi> = emptyList()
+    private var journalCacheSize = -1
+
+    /** The kind of compute whose details sheet is open, or null. */
+    private var detailIndex: Int? = null
 
     var ui: UiState by mutableStateOf(buildUi())
         private set
@@ -214,6 +234,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val hadEvent = state.eventActive
         engine.tick(dt)
         if (!hadEvent && state.eventActive) play(Sfx.EVENT)
+        if (engine.procuredHires.isNotEmpty() || engine.procuredResearch > 0) reportProcurement()
+
+        sampleTimer += dt
+        if (sampleTimer >= INCOME_SAMPLE_SECONDS) {
+            sampleTimer = 0.0
+            incomeSamples.addLast(lastIncome)
+            while (incomeSamples.size > INCOME_SAMPLES) incomeSamples.removeFirst()
+            incomeSnapshot = incomeSamples.toList()
+        }
 
         for (i in progress.indices) {
             val gen = state.generators[i]
@@ -253,11 +282,65 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         visibleTab = name
     }
 
+    /** Starts a run by hand, or rushes compute the team already runs. */
     fun tapGenerator(index: Int) {
+        if (state.generators[index].automated) {
+            if (engine.rush(index)) {
+                play(Sfx.RUSH)
+                refresh()
+            }
+            return
+        }
         if (engine.startRun(index)) {
             play(Sfx.TAP)
             refresh()
         }
+    }
+
+    /** A tinkle as parameters land in the counter; the screen calls this. */
+    fun playCoins() = play(Sfx.COINS)
+
+    /** Swaps an unfinished goal for another, once every few minutes. */
+    fun swapGoal(slot: Int) {
+        if (engine.rerollGoal(slot)) {
+            play(Sfx.TAP)
+            refresh()
+        }
+    }
+
+    fun showDetails(index: Int) {
+        detailIndex = index
+        refresh()
+    }
+
+    fun hideDetails() {
+        detailIndex = null
+        refresh()
+    }
+
+    fun setAutoProcure(on: Boolean) {
+        state.autoProcure = on
+        saveSoon()
+        refresh()
+    }
+
+    /** Says who the Procurement perk hired. Research it buys goes by quietly: it would be every few seconds. */
+    private fun reportProcurement() {
+        val hires = engine.procuredHires.toList()
+        engine.procuredHires.clear()
+        engine.procuredResearch = 0
+        saveSoon()
+        if (hires.isNotEmpty()) {
+            play(Sfx.UPGRADE)
+            if (hires.size == 1) {
+                val def = Generators.all[hires.single()]
+                showBanner("🤖", "Procurement hired ${def.managerName}", "Your ${GoalBook.plural(def.name)} now train on their own.", BannerTone.BONUS, art = Arts.PERK_PROCUREMENT)
+            } else {
+                showBanner("🤖", "Procurement hired ${hires.size}", hires.joinToString(", ") { Generators.all[it].managerName }, BannerTone.BONUS, art = Arts.PERK_PROCUREMENT)
+            }
+        }
+        checkAchievements()
+        refresh()
     }
 
     fun buyGenerator(index: Int) {
@@ -272,6 +355,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             state.highestTierEver = index
             val def = Generators.all[index]
             showBanner(def.icon, "${def.name} online", Story.tierUnlocked[index], BannerTone.STORY, STORY_SECONDS, art = index)
+            journal(JournalKind.TIER, "${def.name} online", Story.tierUnlocked[index], index)
             // Let the ticker talk about the new hardware straight away.
             newsTimer = min(newsTimer, 1.5)
         }
@@ -359,18 +443,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun buyPerk(id: String) {
         if (engine.buyPerk(id)) {
-            play(Sfx.UPGRADE)
+            play(Sfx.PERK)
             buzz(Haptic.MILESTONE)
             val def = Perks.byId[id]
             val level = engine.perkLevel(id)
             if (def != null) {
-                showBanner(
-                    def.icon,
-                    if (def.maxLevel > 1) "${def.name} ${roman(level)}" else def.name,
-                    def.effects[level - 1],
-                    BannerTone.RELEASE,
-                    art = Arts.perk(id),
-                )
+                val title = if (def.maxLevel > 1) "${def.name} ${roman(level)}" else def.name
+                showBanner(def.icon, title, def.effects[level - 1], BannerTone.RELEASE, art = Arts.perk(id))
+                journal(JournalKind.PERK, title, def.effects[level - 1], Perks.all.indexOf(def))
             }
             persist()
             refresh()
@@ -396,12 +476,22 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun shipModel() {
         val multiplier = engine.shipMultiplier()
+        val labTime = state.runSeconds
+        val record = state.prestiges > 0 && labTime < state.fastestShip
         val gained = engine.prestige()
         if (gained < 1.0) return
+        journal(
+            JournalKind.SHIP,
+            "Model ${state.prestiges} shipped",
+            "+${num(gained)} citations after ${Fmt.duration(labTime)} in the lab" +
+                (if (record) ", the quickest yet." else ".") +
+                " The next lab starts at ${multiplierLabel(multiplier)} output.",
+        )
         if (!state.reduceMotion) {
             celebration = Celebration.Launch(System.nanoTime(), num(gained), multiplierLabel(multiplier))
         }
-        play(Sfx.PRESTIGE)
+        // The lift-off goes with the launch scene; without it, the shorter fanfare.
+        play(if (state.reduceMotion) Sfx.PRESTIGE else Sfx.LAUNCH)
         buzz(Haptic.SHIP)
         popups.forEach { it.value = emptyList() }
         showBanner(
@@ -424,6 +514,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     /** Spends the parameters on the Superintelligence project: the end of this paradigm. */
     fun trainSuperintelligence() {
         if (!engine.finishFinalProject()) return
+        journal(
+            JournalKind.FINAL,
+            "Superintelligence",
+            "Paradigm ${roman(state.paradigms + 1)} reaches its end: ${state.prestiges} models shipped, " +
+                "${num(state.paradigmEarnings)} parameters collected.",
+        )
         play(Sfx.PRESTIGE)
         buzz(Haptic.SHIP)
         ending = EndingUi(
@@ -450,6 +546,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun shiftParadigm() {
         val gained = engine.paradigmShift()
         if (gained == 0) return
+        journal(
+            JournalKind.PARADIGM,
+            "Paradigm ${roman(state.paradigms + 1)} begins",
+            "+$gained insight${if (gained == 1) "" else "s"}. Back to one laptop, with every citation worth more.",
+        )
         ending = null
         if (!state.reduceMotion) {
             celebration = Celebration.Warp(
@@ -459,7 +560,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         popups.forEach { it.value = emptyList() }
-        play(Sfx.PRESTIGE)
+        play(if (state.reduceMotion) Sfx.PRESTIGE else Sfx.WARP)
         buzz(Haptic.SHIP)
         showBanner(
             "🌌",
@@ -550,6 +651,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         offlineReport = null
         daily = null
         popups.forEach { it.value = emptyList() }
+        incomeSamples.clear()
+        incomeSnapshot = emptyList()
+        detailIndex = null
+        journalCacheSize = -1
+        startJournal()
         persist()
         refresh()
     }
@@ -566,6 +672,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     /** Plays the paradigm warp without ending anything, to check how it looks. */
     fun debugWarp() {
         if (!isDebuggable) return
+        play(Sfx.WARP)
         celebration = Celebration.Warp(System.nanoTime(), "Paradigm ${roman(state.paradigms + 2)}", "A preview of the paradigm shift.\nNothing has changed.")
     }
 
@@ -702,6 +809,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         ) {
             tip("research", "💡", "Research is ready", "Open Research for one-off breakthroughs that triple a kind of compute's output.", "RESEARCH")
         }
+        if (gens.any { it.automated }) {
+            tip("rush", "👆", "Rush your compute", "Tap a hired machine's icon to double its speed for a few seconds. Keep tapping to keep it going.")
+        }
         if (engine.shipMultiplier() >= RECOMMENDED_SHIP_MULTIPLIER) {
             tip("ship", "🚀", "Time to ship?", "Shipping your model now would double all output in your next lab. See Release.", "RELEASE")
         }
@@ -710,6 +820,107 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private fun refresh() {
         uiTimer = 0.0
         ui = buildUi()
+    }
+
+    // ---------------------------------------------------------------- journal
+
+    private fun journal(kind: JournalKind, title: String, text: String, index: Int = -1) {
+        state.journal += JournalEntry(System.currentTimeMillis(), kind, title, text, index)
+        // Keep the founding entry; drop the oldest after it.
+        while (state.journal.size > JOURNAL_MAX) state.journal.removeAt(1)
+    }
+
+    /**
+     * Opens the journal for a new game, or for a save from before there was one, with what is
+     * known about it: the compute it has built and how often it has shipped, undated.
+     */
+    private fun startJournal() {
+        if (state.journal.isNotEmpty()) return
+        val now = System.currentTimeMillis()
+        val fresh = state.lifetimeEarnings <= 0.0 && state.prestiges == 0
+        state.journal += JournalEntry(
+            if (fresh) now else 0L,
+            JournalKind.START,
+            "The lab opens",
+            "One gaming laptop in a garage. Every lab starts somewhere.",
+            0,
+        )
+        if (fresh) return
+        for (i in 1..state.highestTierEver) {
+            state.journal += JournalEntry(0L, JournalKind.TIER, "${Generators.all[i].name} online", Story.tierUnlocked[i], i)
+        }
+        if (state.prestiges > 0) {
+            state.journal += JournalEntry(0L, JournalKind.SHIP, "${state.prestiges} model${if (state.prestiges == 1) "" else "s"} shipped", "Before the journal was kept.")
+        }
+        state.journal += JournalEntry(now, JournalKind.START, "The journal begins", "From here on, the lab keeps notes.")
+    }
+
+    private fun journalUi(): List<JournalUi> {
+        if (journalCacheSize == state.journal.size) return journalCache
+        val format = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+        journalCache = state.journal.mapIndexed { i, entry ->
+            JournalUi(
+                key = i,
+                art = when (entry.kind) {
+                    JournalKind.START -> 0
+                    JournalKind.TIER -> entry.index.coerceIn(0, Generators.size - 1)
+                    JournalKind.SHIP -> Arts.ROCKET
+                    JournalKind.PERK -> Arts.perk(Perks.all.getOrNull(entry.index)?.id ?: "")
+                    JournalKind.FINAL -> Arts.RESEARCH
+                    JournalKind.PARADIGM -> Arts.VIRAL
+                },
+                title = entry.title,
+                text = entry.text,
+                timeLabel = if (entry.time > 0L) format.format(java.util.Date(entry.time)) else "Before the journal",
+            )
+        }.asReversed().toList()
+        journalCacheSize = state.journal.size
+        return journalCache
+    }
+
+    /** The compute details sheet's contents. */
+    private fun buildDetail(i: Int, rates: DoubleArray, income: Double): GeneratorDetailUi {
+        val def = Generators.all[i]
+        val gen = state.generators[i]
+        val reached = engine.milestonesReached(gen.owned)
+        val facts = buildList {
+            if (gen.owned > 0) {
+                add(StatRow("One run takes", Fmt.duration(engine.cycleTime(i))))
+                add(StatRow("Each run pays", num(engine.revenuePerCycle(i))))
+                add(StatRow("Per second", num(engine.ratePerSecond(i))))
+                if (income > 0.0 && rates[i] > 0.0) {
+                    val f = rates[i] / income
+                    add(StatRow("Share of lab income", if (f < 0.01) "<1%" else "${Math.round(f * 100)}%"))
+                }
+            }
+            add(StatRow("Training speed", "×${1L shl reached}" + if (gen.rush > 0.0) " (rushed ×2)" else ""))
+            add(StatRow("Output multiplier", multiplierLabel(engine.profitMultiplier(i))))
+            val research = Upgrades.all.filter { it.generator == i }
+            add(StatRow("Research", "${research.count { it.id in state.upgrades }} of ${research.size} bought"))
+            add(
+                StatRow(
+                    "Team",
+                    if (gen.automated) "${def.managerName}, hired" else "${def.managerName}, ${num(engine.managerCost(i))} to hire",
+                ),
+            )
+            add(StatRow("Next one costs", num(engine.costFor(i, 1))))
+        }
+        // A short window of milestones: the last two reached and the next four.
+        val from = (reached - 2).coerceAtLeast(0)
+        val milestones = Milestones.drop(from).take(6).map { it to (gen.owned >= it) }
+        return GeneratorDetailUi(
+            index = i,
+            name = def.name,
+            job = def.job,
+            owned = gen.owned,
+            facts = facts,
+            milestones = milestones,
+            story = when {
+                i == 0 -> "Where every lab starts: a gaming laptop, a garage, and a lot of fan noise."
+                i <= state.highestTierEver -> Story.tierUnlocked[i]
+                else -> null
+            },
+        )
     }
 
     private fun num(value: Double): String = Fmt.number(value, state.scientific)
@@ -734,6 +945,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 income += rates[i]
             }
         }
+        lastIncome = income
         /** How long until the lab can afford [cost] at today's income, if that is worth saying. */
         fun eta(cost: Double): String? {
             if (income <= 0.0 || state.params >= cost) return null
@@ -785,6 +997,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 else ((gen.owned - from).toFloat() / (to - from)).coerceIn(0f, 1f),
                 milestoneLabel = if (to == null) "max speed" else "speed ×2 at $to",
                 etaLabel = eta(cost),
+                rush = (gen.rush / Balance.RUSH_MAX).toFloat().coerceIn(0f, 1f),
             )
 
             val affordable = owned && !gen.automated && engine.canAfford(engine.managerCost(i))
@@ -858,6 +1071,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             runTimeLabel = Fmt.duration(state.runSeconds),
             paceLabel = if (state.runSeconds >= 60.0 && pending >= 1.0) "${num(pending / state.runSeconds * 3600.0)} / hour" else null,
             fastestLabel = if (state.fastestShip > 0.0) Fmt.duration(state.fastestShip) else null,
+            spendableAfterLabel = num(engine.availableCitations() + pending),
+            // Only perks shipping puts in reach: ones affordable already are not news.
+            perksWithinReach = Perks.all.filter { def ->
+                val cost = engine.perkCost(def.id)
+                cost != null && cost > engine.availableCitations() && cost <= engine.availableCitations() + pending
+            }.map { def -> if (def.maxLevel > 1 && engine.perkLevel(def.id) > 0) "${def.name} ${roman(engine.perkLevel(def.id) + 1)}" else def.name },
         )
 
         val achievementRows = Achievements.all.map {
@@ -882,9 +1101,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 next = def.effects.getOrNull(level),
                 costLabel = cost?.let { num(it) },
                 affordable = affordable,
+                switchedOn = if (def.id == Perks.PROCUREMENT && level > 0) state.autoProcure else null,
             )
         }
 
+        val swapLeft = engine.rerollSecondsLeft()
         val goalRows = state.goals.mapIndexed { slot, goal ->
             val book = engine.goals
             val done = book.isDone(goal)
@@ -910,6 +1131,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 },
                 done = done,
                 rewardLabel = "+${num(book.reward(goal))}",
+                canSwap = !done && swapLeft <= 0.0,
             )
         }
 
@@ -918,7 +1140,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             StatRow("Lifetime parameters", num(state.lifetimeEarnings)),
             StatRow("Best income", "${num(state.bestIncome)} / sec"),
             StatRow("Training runs completed", num(state.runsCompleted)),
-            StatRow("Runs started by hand", num(state.taps.toDouble())),
+            StatRow("Taps on compute", num(state.taps.toDouble())),
             StatRow("Models shipped", state.prestiges.toString()),
             StatRow("Citations", num(state.citations)),
             StatRow("Paradigm", roman(state.paradigms + 1)),
@@ -1018,7 +1240,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 null
             },
-            eraLabel = ERAS[state.generators.indexOfLast { it.owned > 0 }.coerceAtLeast(0)],
+            eraLabel = ERAS[highestOwned.coerceAtLeast(0)],
+            era = highestOwned.coerceAtLeast(0) / 2,
+            swapLabel = if (swapLeft > 0.0) "Swap a goal again in ${Fmt.duration(swapLeft)}" else null,
+            incomeHistory = incomeSnapshot,
+            journal = journalUi(),
+            detail = detailIndex?.let { buildDetail(it, rates, income) },
         )
     }
 
@@ -1064,6 +1291,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         const val IDLE_NUDGE_AFTER_EARNED = 500.0
         const val STORY_SECONDS = 6.5
         const val NEWS_SECONDS = 15.0
+        /** The income chart takes a reading this often... */
+        const val INCOME_SAMPLE_SECONDS = 5.0
+        /** ...and keeps this many: ten minutes. */
+        const val INCOME_SAMPLES = 120
+        const val JOURNAL_MAX = 300
         /** Headlines remembered to avoid repeats. */
         const val NEWS_MEMORY = 12
     }

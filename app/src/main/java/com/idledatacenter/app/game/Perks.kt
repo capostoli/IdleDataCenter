@@ -26,6 +26,7 @@ object Perks {
     const val GRANTS = "grants"
     const val RETENTION = "retention"
     const val PEER_REVIEW = "peer_review"
+    const val PROCUREMENT = "procurement"
 
     /** How many units of each early kind of compute Head Start hands out. */
     const val HEAD_START_UNITS = 10
@@ -80,6 +81,14 @@ object Perks {
             RETENTION, "Retention Bonus", "🤝",
             costs = listOf(400.0),
             effects = listOf("Team members stay hired when you ship a model"),
+        ),
+        PerkDef(
+            PROCUREMENT, "Procurement", "🤖",
+            costs = listOf(60.0, 250.0),
+            effects = listOf(
+                "Hires each team member the moment you can afford them",
+                "…and buys research the moment you can afford it",
+            ),
         ),
     )
 

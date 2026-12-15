@@ -18,7 +18,7 @@ enum class GoalKind(val icon: String) {
     EARN("📈"),
     /** Catch viral moments, counted from [Goal.start]. */
     VIRAL("✨"),
-    /** Start training runs by hand, counted from [Goal.start]. */
+    /** Tap compute (starting runs by hand, or rushing hired compute), counted from [Goal.start]. */
     TAPS("👆"),
 }
 
@@ -98,13 +98,23 @@ class GoalBook(private val engine: GameEngine, private val random: Random) {
     }
 
     /**
-     * Whether a goal can still be finished in this lab. Tapping goals need compute that is run by
-     * hand; once the whole team is hired there is nothing left to tap, and the slot would sit
-     * there until the next ship.
+     * Whether a goal can still be finished in this lab. Every goal can today: tapping goals once
+     * went stale when the whole team was hired, until rushing hired compute counted as a tap.
+     * Kept as the one place to say so if a goal kind ever can run out of road again.
      */
     fun isPossible(goal: Goal): Boolean = when (goal.kind) {
-        GoalKind.TAPS -> state.generators.any { it.owned > 0 && !it.automated }
+        GoalKind.TAPS -> state.generators.any { it.owned > 0 }
         else -> true
+    }
+
+    /** Swaps an unfinished goal for a different one. Returns false if there is nothing else to offer. */
+    fun reroll(slot: Int): Boolean {
+        val goal = state.goals.getOrNull(slot) ?: return false
+        if (isDone(goal)) return false
+        val others = state.goals.filterIndexed { i, _ -> i != slot }
+        val next = pick(others + goal) ?: return false
+        state.goals[slot] = next
+        return true
     }
 
     /** Swaps out goals that can no longer be finished. Returns true if any were replaced. */
@@ -158,9 +168,7 @@ class GoalBook(private val engine: GameEngine, private val random: Random) {
         val pace = max(engine.potentialPerSecond(), 1.0)
         offer(Goal(GoalKind.EARN, -1, state.runEarnings, state.runEarnings + niceCeil(max(pace * 180.0, 200.0))), 2)
         offer(Goal(GoalKind.VIRAL, -1, state.eventsCaught.toDouble(), state.eventsCaught + 1.0), 1)
-        if (gens.any { it.owned > 0 && !it.automated }) {
-            offer(Goal(GoalKind.TAPS, -1, state.taps.toDouble(), state.taps + 30.0), 1)
-        }
+        offer(Goal(GoalKind.TAPS, -1, state.taps.toDouble(), state.taps + 30.0), 1)
 
         val total = options.sumOf { it.second }
         if (total == 0) return null
@@ -195,7 +203,7 @@ class GoalBook(private val engine: GameEngine, private val random: Random) {
                 GoalKind.RESEARCH -> if (count == 1L) "Buy a research upgrade" else "Buy $count research upgrades"
                 GoalKind.EARN -> "Collect ${Fmt.number(goal.target - goal.start, scientific)} parameters"
                 GoalKind.VIRAL -> if (count == 1L) "Catch a viral moment" else "Catch $count viral moments"
-                GoalKind.TAPS -> "Start $count runs by hand"
+                GoalKind.TAPS -> "Tap your compute $count times"
             }
         }
 
