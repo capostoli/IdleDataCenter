@@ -14,8 +14,9 @@ Options after "--":
     --samples N      EEVEE render samples (default 64)
     --res N          output resolution (default 512)
     --no-sheet       skip the contact sheet step
-Contact sheet only (system Python with Pillow, no Blender):
+Contact sheet / app drawables (system Python with Pillow, no Blender):
     python build_icons.py --sheet [--out DIR]
+    python build_icons.py --webp DIR [names]   # 256x256 WebP drawables art_<name>.webp (gen icons: art_genN)
 """
 import math
 import os
@@ -29,6 +30,8 @@ ICONS = [
     "gen0_laptop", "gen1_workstation", "gen2_rack", "gen3_cluster", "gen4_datahall",
     "gen5_campus", "gen6_fab", "gen7_fusion", "gen8_orbital", "gen9_dyson",
     "citation", "research", "viral", "trophy",
+    "perk_peer_review", "perk_head_start", "perk_alumni", "perk_grants", "perk_press", "perk_night_shift",
+    "perk_retention", "perk_procurement", "boost_hype", "boost_overclock", "boost_grant", "rocket",
 ]
 
 CARD_BG = (0x12, 0x18, 0x29)
@@ -94,9 +97,37 @@ try:
 except ImportError:
     IN_BLENDER = False
 
+def webp_name(n):
+    """App drawable name: gen icons drop their suffix (gen0_laptop -> art_gen0), the rest keep it (art_trophy)."""
+    head = n.split("_")[0]
+    return "art_" + (head if head.startswith("gen") and head[3:].isdigit() else n)
+
+
+def export_webp(out_dir, dst_dir, names, size=256):
+    """Downscale renders to the app's 256x256 RGBA WebP drawables (drawable-nodpi/art_<name>.webp)."""
+    from PIL import Image
+    os.makedirs(dst_dir, exist_ok=True)
+    for n in names:
+        dst = os.path.join(dst_dir, webp_name(n) + ".webp")
+        im = Image.open(os.path.join(out_dir, n + ".png")).convert("RGBA")
+        im.resize((size, size), Image.LANCZOS).save(dst, "WEBP", quality=90, method=6)
+        print("webp -> %s (%d bytes)" % (dst, os.path.getsize(dst)))
+
+
 if not IN_BLENDER:
     if __name__ == "__main__":
-        make_contact_sheet(os.path.abspath(_arg_value(sys.argv, "--out", os.path.join(HERE, "renders"))))
+        args = sys.argv[1:]
+        out = os.path.abspath(_arg_value(args, "--out", os.path.join(HERE, "renders")))
+        webp_dir = _arg_value(args, "--webp")
+        if webp_dir:
+            vals = {_arg_value(args, f) for f in ("--out", "--webp")}
+            names = [a for a in args if not a.startswith("--") and a not in vals] or ICONS
+            bad = [n for n in names if n not in ICONS]
+            if bad:
+                raise SystemExit("unknown icon(s) %s. Known: %s" % (", ".join(bad), ", ".join(ICONS)))
+            export_webp(out, os.path.abspath(webp_dir), names)
+        if "--sheet" in args or not webp_dir:
+            make_contact_sheet(out)
     sys.exit(0)
 
 
@@ -780,8 +811,8 @@ def root(name="root", loc=(0, 0, 0), rot=(0, 0, 0), scale=1.0):
     return e
 
 
-def tube(name, pts, radius, mat, parent=None, res=10, bevel_res=4, shadow=True):
-    """Smooth bezier tube through pts (auto handles)."""
+def tube(name, pts, radius, mat, parent=None, res=10, bevel_res=4, shadow=True, radii=None):
+    """Smooth bezier tube through pts (auto handles). radii: optional per-point scale of `radius` (tapering)."""
     cu = bpy.data.curves.new(name, "CURVE")
     cu.dimensions = "3D"
     cu.bevel_depth = radius
@@ -790,9 +821,11 @@ def tube(name, pts, radius, mat, parent=None, res=10, bevel_res=4, shadow=True):
     cu.use_fill_caps = True
     sp = cu.splines.new("BEZIER")
     sp.bezier_points.add(len(pts) - 1)
-    for bp, p in zip(sp.bezier_points, pts):
+    for i, (bp, p) in enumerate(zip(sp.bezier_points, pts)):
         bp.co = p
         bp.handle_left_type = bp.handle_right_type = "AUTO"
+        if radii is not None:
+            bp.radius = radii[i]
     sp.use_smooth = True
     cu.materials.append(mat)
     ob = bpy.data.objects.new(name, cu)
@@ -1601,6 +1634,516 @@ def build_trophy():
     return 1.9, (0.0, 0.0)
 
 
+# ---------------------------------------------------------------------------
+# Perks (permanent citation upgrades), viral boosts and the rocket
+# ---------------------------------------------------------------------------
+def _child_root(name, parent, loc=(0, 0, 0), rot=(0, 0, 0)):
+    e = root(name, loc=loc, rot=rot)
+    e.parent = parent
+    return e
+
+
+def _bar_xz(mb, p, q, thick, depth, y, mat):
+    """Capsule-ended bar from p to q in the XZ plane (p, q = (x, z)) at depth y; for check marks and strokes."""
+    dx, dz = q[0] - p[0], q[1] - p[1]
+    mb.box((math.hypot(dx, dz), depth, thick), ((p[0] + q[0]) / 2, y, (p[1] + q[1]) / 2), mat,
+           rot=(0, -math.atan2(dz, dx), 0))
+    for c in (p, q):
+        mb.cyl(thick / 2, depth, (c[0], y, c[1]), mat, rot=(math.pi / 2, 0, 0), segs=24)
+
+
+def _paper_mats():
+    return (mat_clay("#ECE8DF", rough=0.6, rim=0.25), mat_clay("#98A1B4", rough=0.6, rim=0.0),
+            mat_clay("#6E5BC9", rough=0.5, rim=0.0))
+
+
+def flame_pts(w, h, bend=0.0, m=1.3, n=72, cy=0.0):
+    """Teardrop flame outline (tip up, round bottom), tip bent sideways by `bend`, shifted down by cy."""
+    pts = []
+    for i in range(n):
+        t = 2 * math.pi * i / n
+        y = math.cos(t)
+        x = -math.sin(t) * abs(math.sin(t / 2)) ** m
+        pts.append((w * x + bend * ((y + 1) / 2) ** 3, h * y - cy))
+    return pts
+
+
+def build_perk_peer_review():
+    rt = root("review_root", rot=(0, 0, CAM_AZ * 0.55))
+    pt = _child_root("review_paper", rt, rot=(math.radians(-10), 0, 0))
+    paper, ink, title = _paper_mats()
+    fold = mat_clay("#D2CCBF", rough=0.6, rim=0.25)
+    W, H, T, d = 1.8, 2.4, 0.06, 0.45
+    x0 = -0.35
+    mb = MB()
+    mb.prism([(-W / 2, 0), (W / 2, 0), (W / 2, H - d), (W / 2 - d, H), (-W / 2, H)], T, (x0, 0, 0), paper,
+             rot=(math.pi / 2, 0, 0))
+    mb.obj("paper", bevel=0.02, parent=pt)
+    fl = MB()
+    fl.prism([(W / 2 - d, H - d), (W / 2, H - d), (W / 2 - d, H)], 0.03, (x0, -T / 2 - 0.015, 0), fold,
+             rot=(math.pi / 2, 0, 0))
+    fl.obj("dog_ear", bevel=0.01, seg=2, parent=pt)
+    yf = -T / 2 - 0.01
+    tx = MB()
+    tx.box((0.9, 0.02, 0.16), (x0 - W / 2 + 0.2 + 0.45, yf, H - 0.32), title)
+    for i, w in enumerate((1.4, 1.1)):
+        tx.box((w, 0.02, 0.08), (x0 - W / 2 + 0.2 + w / 2, yf, H - 0.62 - i * 0.2), ink)
+    tx.obj("text", bevel=0.008, seg=1, parent=pt)
+    # big teal check under the lens
+    cx, cz = x0 + 0.02, 1.0
+    ck = MB()
+    tealm = mat_emit(TEAL, 1.0, 0.9)
+    A, B, C = (cx - 0.38, cz - 0.02), (cx - 0.14, cz - 0.26), (cx + 0.28, cz + 0.2)
+    _bar_xz(ck, A, B, 0.17, 0.03, yf - 0.012, tealm)
+    _bar_xz(ck, B, C, 0.17, 0.03, yf - 0.012, tealm)
+    ck.obj("check", bevel=0.0, parent=pt)
+    # magnifying glass in front of the sheet, handle down-right
+    L = Vector((cx, -0.32, cz))
+    R, r = 0.6, 0.1
+    frame = mat_clay("#B7BFCD", rough=0.3, metal=0.55, rim=0.35)
+    hand = mat_clay("#7E68DB", rough=0.45, rim=0.4, coat=0.3)
+    u = Vector((math.cos(math.radians(-32)), 0, math.sin(math.radians(-32))))
+    q = u.to_track_quat("Z", "Y")
+    mg = MB()
+    mg.torus(R, r, tuple(L), frame, rot=(math.pi / 2, 0, 0), segs=64, tsegs=14)
+    mg.cyl(0.11, 0.24, tuple(L + u * (R + r + 0.08)), frame, rot=q, segs=24)
+    mg.obj("magnifier_frame", bevel=0.0, parent=pt)
+    hd = MB()
+    hl = 0.78
+    hd.cyl(0.13, hl, tuple(L + u * (R + r + 0.2 + hl / 2)), hand, rot=q, segs=32, r2=0.16)
+    hd.sphere(0.16, tuple(L + u * (R + r + 0.2 + hl)), hand, segs=32, rings=16)
+    hd.obj("magnifier_handle", bevel=0.0, parent=pt)
+    gl = MB()
+    gl.cyl(R, 0.03, tuple(L), mat_glass("#CFE6FF", alpha=0.1, rim=0.5, spec=0.3), rot=(math.pi / 2, 0, 0), segs=64)
+    gl.obj("lens", bevel=0.0, shadow=False, parent=pt)
+    hi = MB()
+    hi.torus(R * 0.7, 0.04, tuple(L + Vector((0, -0.03, 0))), mat_emit("#FFFFFF", 0.85, 0.25),
+             rot=(math.pi / 2, 0, 0), segs=24, tsegs=8, arc=math.radians(50), start=math.radians(105))
+    hi.obj("lens_glint", bevel=0.0, shadow=False, parent=pt)
+    return 2.3, (0.1, -0.1)
+
+
+def build_perk_head_start():
+    rt = root("flag_root", rot=(0, 0, CAM_AZ * 0.6))
+    base = mat_clay(NAVY, rough=0.5, rim=0.35)
+    pole_m = mat_clay("#B7BFCD", rough=0.35, metal=0.5, rim=0.3)
+    light = mat_clay(OFFWHITE, rough=0.6, rim=0.3)
+    dark = mat_clay(INK, rough=0.55, rim=0.5)
+    px = -1.1
+    b = MB()
+    b.cyl(0.62, 0.22, (px, 0, 0.11), base, segs=48)
+    b.cyl(0.42, 0.16, (px, 0, 0.3), base, segs=48)
+    b.obj("flag_base", bevel=0.04, parent=rt)
+    g = MB()
+    g.torus(0.6, 0.03, (px, 0, 0.225), mat_emit(TEAL, 1.0, 0.8), segs=64, tsegs=8)
+    g.obj("base_glow", bevel=0.0, parent=rt)
+    p = MB()
+    p.cyl(0.085, 3.05, (px, 0, 0.38 + 1.525), pole_m, segs=24)
+    p.obj("pole", bevel=0.02, parent=rt)
+    cp = MB()
+    cp.sphere(0.19, (px, 0, 3.5), mat_glowclay(AMBER_CLAY, emission=0.35, glow=0.8, rough=0.35, emit_hex=AMBER),
+              segs=32, rings=16)
+    cp.obj("pole_cap", bevel=0.0, parent=rt)
+    # waving checkered cloth: one grid, material per checker cell, solidified
+    W, H, ztop = 2.3, 1.7, 3.28
+    cols, rows, sub = 5, 4, 4
+    nu, nv = cols * sub, rows * sub
+    fm = MB()
+    mi = (fm._mi(light), fm._mi(dark))
+
+    def P(u, v):
+        x = px + 0.07 + u * W
+        y = 0.2 * math.sin(2 * math.pi * 1.05 * u - 0.5) * (0.25 + 0.75 * u) + 0.05 * v * u
+        z = ztop - v * H - 0.16 * u ** 2
+        return Vector((x, y, z))
+
+    vs = [[fm.bm.verts.new(P(i / nu, j / nv)) for j in range(nv + 1)] for i in range(nu + 1)]
+    for i in range(nu):
+        for j in range(nv):
+            f = fm.bm.faces.new((vs[i][j], vs[i][j + 1], vs[i + 1][j + 1], vs[i + 1][j]))
+            f.material_index = mi[(i // sub + j // sub) % 2]
+    fob = fm.obj("flag", bevel=0.0, parent=rt)
+    so = fob.modifiers.new("solid", "SOLIDIFY")
+    so.thickness = 0.06
+    so.offset = 0.0
+    rg = MB()
+    for z in (ztop - 0.12, ztop - H + 0.12):
+        rg.torus(0.11, 0.035, (px, 0, z), pole_m, segs=24, tsegs=8)
+    rg.obj("flag_rings", bevel=0.0, parent=rt)
+    return 2.0, (0.0, 0.0)
+
+
+def build_perk_alumni():
+    # tossed cap: tipped towards the camera so the board's top reads as a diamond, tassel hangs straight down
+    loc, rot = Vector((0, 0, 0.3)), Euler((math.radians(9), math.radians(-5), CAM_AZ))
+    rt = root("cap_root", loc=tuple(loc), rot=rot)
+    M = Matrix.Translation(loc) @ rot.to_matrix().to_4x4()
+    capm = mat_clay("#323C5C", rough=0.5, rim=0.6)
+    boardm = mat_clay("#3A4766", rough=0.45, rim=0.5)
+    gold = mat_glowclay(AMBER_CLAY, emission=0.3, glow=0.7, rough=0.4, emit_hex=AMBER)
+    sk = MB()
+    sk.lathe([(0, 0.0), (0.86, 0.0), (0.91, 0.07), (0.9, 1.12), (0, 1.12)], (0, 0, 0), capm, segs=64)
+    sk.obj("skullcap", bevel=0.0, parent=rt)
+    S, bz, bt = 2.6, 1.18, 0.14
+    bd = MB()
+    bd.box((S, S, bt), (0, 0, bz), boardm, rot=(0, 0, math.pi / 4))
+    bd.obj("board", bevel=0.03, parent=rt)
+    ed = MB()
+    tm = mat_emit(TEAL, 1.0, 0.8)
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2
+        c, s = math.cos(a), math.sin(a)
+        ed.box((S + 0.03, 0.03, 0.045), ((S / 2 + 0.005) * c, (S / 2 + 0.005) * s, bz), tm,
+               rot=(0, 0, a + math.pi / 2))
+    ed.obj("board_glow", bevel=0.0, parent=rt)
+    top = bz + bt / 2
+    bt_ = MB()
+    bt_.cyl(0.13, 0.07, (0, 0, top + 0.03), gold, segs=32)
+    bt_.obj("button", bevel=0.02, parent=rt)
+    # cord across the board to the front-right edge (cap space), then straight down (world space)
+    ex, ey = 1.84 * 0.62, -1.84 * 0.38
+    on_board = [M @ Vector(p) for p in ((0, 0, top + 0.05), (ex * 0.5, ey * 0.5, top + 0.04),
+                                         (ex * 0.95, ey * 0.95, top + 0.03), (ex * 1.03, ey * 1.03, top - 0.06))]
+    hang = on_board[-1] + Vector((0.02, -0.02, -0.22))
+    tube("tassel_cord", [tuple(p) for p in on_board] + [tuple(hang)], 0.045, gold)
+    ts = MB()
+    tz = hang.z
+    ts.lathe([(0, tz + 0.02), (0.09, tz), (0.1, tz - 0.1), (0.07, tz - 0.16), (0.12, tz - 0.22), (0.19, tz - 0.62),
+              (0.2, tz - 0.7), (0, tz - 0.7)], (hang.x, hang.y, 0), gold, segs=32)
+    ts.obj("tassel", bevel=0.0)
+    return 2.0, (0.0, 0.0)
+
+
+def build_perk_grants():
+    rt = root("grant_root", rot=(0, 0, CAM_AZ * 0.5))
+    pt = _child_root("grant_paper", rt, rot=(math.radians(-14), 0, 0))
+    paper, ink, title = _paper_mats()
+    W, H, T = 1.9, 2.4, 0.06
+    mb = MB()
+    mb.box((W, T, H), (0, 0, H / 2), paper)
+    mb.obj("document", bevel=0.02, parent=pt)
+    yf = -T / 2 - 0.01
+    tx = MB()
+    tx.box((1.0, 0.02, 0.16), (-W / 2 + 0.22 + 0.5, yf, H - 0.3), title)
+    for i, w in enumerate((1.45, 1.25, 1.45, 0.9)):
+        tx.box((w, 0.02, 0.07), (-W / 2 + 0.22 + w / 2, yf, H - 0.6 - i * 0.19), ink)
+    tx.box((1.0, 0.02, 0.04), (-W / 2 + 0.22 + 0.5, yf, 0.5), mat_clay(GRAPHITE, rough=0.6, rim=0.0))
+    tx.obj("text", bevel=0.008, seg=1, parent=pt)
+    # glowing signature the pen has just written
+    sig = [(-W / 2 + 0.25 + 0.8 * k / 7, yf - 0.02, 0.66 + 0.1 * math.sin(k * 1.9) + 0.02 * k) for k in range(8)]
+    tube("signature", sig, 0.035, mat_emit(TEAL, 1.0, 0.8), parent=pt, res=8)
+    # amber wax seal, bottom right
+    sc = Vector((0.55, yf - 0.06, 0.52))
+    seal_pts = [((0.4 + 0.035 * math.sin(7 * a)) * math.cos(a), (0.4 + 0.035 * math.sin(7 * a)) * math.sin(a))
+                for a in (2 * math.pi * i / 70 for i in range(70))]
+    sl = MB()
+    sl.puff(seal_pts, 0.18, tuple(sc), mat_clay(AMBER_CLAY, rough=0.35, rim=0.3), rot=(math.pi / 2, 0, 0), power=0.3)
+    sl.torus(0.25, 0.035, tuple(sc + Vector((0, -0.07, 0))), mat_clay("#FFD27A", rough=0.35, rim=0.3),
+             rot=(math.pi / 2, 0, 0), segs=40, tsegs=8)
+    sl.obj("seal", bevel=0.0, parent=pt)
+    se = MB()
+    se.puff(star_pts(5, 0.17, 0.075), 0.07, tuple(sc + Vector((0, -0.08, 0))),
+            mat_glowclay("#FFF1C9", emission=0.6, glow=0.8), rot=(math.pi / 2, 0, 0))
+    se.obj("seal_star", bevel=0.0, parent=pt)
+    # fountain pen: nib touching the end of the signature, body up and to the right, tilted towards us
+    nib = Vector((sig[-1][0] + 0.06, yf - 0.03, sig[-1][2] - 0.02))
+    a, tilt = math.radians(52), math.radians(22)
+    u = Vector((math.cos(a) * math.cos(tilt), -math.sin(tilt), math.sin(a) * math.cos(tilt)))
+    pr = _child_root("pen", pt, loc=tuple(nib), rot=u.to_track_quat("Z", "Y").to_euler())
+    goldm = mat_clay(AMBER, rough=0.3, metal=0.6, rim=0.35)
+    body = mat_clay("#5B4BB8", rough=0.35, rim=0.45, coat=0.5)
+    nb = MB()
+    nb.lathe([(0, 0.0), (0.03, 0.05), (0.1, 0.3), (0.12, 0.42), (0, 0.42)], (0, 0, 0), goldm, segs=32,
+             scale=(1.0, 0.55, 1.0))
+    nb.torus(0.13, 0.04, (0, 0, 0.72), goldm, segs=32, tsegs=8)
+    nb.torus(0.16, 0.04, (0, 0, 1.62), goldm, segs=32, tsegs=8)
+    nb.box((0.07, 0.08, 0.7), (0, 0.17, 1.95), goldm)
+    nb.obj("pen_gold", bevel=0.0, parent=pr)
+    pb = MB()
+    pb.lathe([(0, 0.4), (0.11, 0.4), (0.12, 0.7), (0.15, 0.76), (0.155, 2.2), (0.13, 2.32), (0.07, 2.37), (0, 2.38)],
+             (0, 0, 0), body, segs=40)
+    pb.obj("pen_body", bevel=0.0, parent=pr)
+    return 2.2, (0.0, 0.0)
+
+
+def build_perk_press():
+    # megaphone axis: horizontal toward world +X (36 deg off screen-right, towards the camera), tilted up
+    d = Vector((math.cos(math.radians(18)), 0.0, math.sin(math.radians(18))))
+    rt = root("press_root", loc=(-0.6, 0, 1.05), rot=d.to_track_quat("Z", "Y").to_euler())
+    shell = mat_clay(OFFWHITE, rough=0.5, rim=0.35)
+    inner = mat_clay(INK, rough=0.6, rim=0.0)
+    dark = mat_clay(GRAPHITE, rough=0.5, rim=0.4)
+    vio = mat_clay("#8F78F0", rough=0.4, rim=0.35)
+    hm = MB()
+    hm.lathe([(0, -0.05), (0.3, -0.05), (0.36, 0.02), (0.36, 0.5), (0.33, 0.58), (0.36, 0.64), (0.96, 1.78),
+              (1.03, 1.86), (1.02, 1.94), (0.94, 1.96)], (0, 0, 0), shell, segs=64)
+    hm.lathe([(0.94, 1.96), (0.3, 0.8), (0, 0.8)], (0, 0, 0), inner, segs=64)
+    hm.obj("horn", bevel=0.0, parent=rt)
+    bd = MB()
+    bd.torus(1.0, 0.075, (0, 0, 1.84), vio, segs=64, tsegs=12)
+    bd.torus(0.37, 0.05, (0, 0, 0.0), vio, segs=40, tsegs=8)
+    bd.obj("bands", bevel=0.0, parent=rt)
+    hd = MB()
+    hd.box((0.24, 0.72, 0.3), (0, -0.52, 0.28), dark, rot=(math.radians(-12), 0, 0))
+    hd.box((0.12, 0.2, 0.14), (0, -0.3, 0.55), dark)
+    hd.obj("grip", bevel=0.06, parent=rt)
+    # sound waves: arcs in the vertical plane through the axis, in front of the mouth
+    wv = MB()
+    wm = mat_emit(VIOLET, 1.1, 0.7)
+    span = math.radians(76)
+    for k, Rw in enumerate((0.75, 1.17, 1.6)):
+        sp = span * (1.0 - 0.08 * k)
+        wv.torus(Rw, 0.075, (0, 0, 1.55), wm, rot=(0, math.pi / 2, 0), segs=40, tsegs=10,
+                 arc=sp, start=math.pi - sp / 2)
+        for sgn in (-1, 1):
+            ang = math.pi + sgn * sp / 2
+            wv.sphere(0.075, (0, Rw * math.sin(ang), 1.55 - Rw * math.cos(ang)), wm, segs=16, rings=8)
+    wv.obj("waves", bevel=0.0, shadow=False, parent=rt)
+    return 2.2, (0.4, 0.0)
+
+
+def build_perk_night_shift():
+    rt = root("mug_root", rot=(0, 0, CAM_AZ * 0.6))
+    mug = mat_clay(OFFWHITE, rough=0.5, rim=0.3)
+    band = mat_clay("#3A4766", rough=0.5, rim=0.35)
+    m = MB()
+    m.lathe([(0, 0.0), (0.74, 0.0), (0.82, 0.06), (0.86, 1.48), (0.83, 1.55), (0.77, 1.55), (0.74, 1.48),
+             (0.73, 1.3), (0, 1.3)], (0, 0, 0), mug, segs=64)
+    m.obj("mug", bevel=0.0, parent=rt)
+    hb = MB()
+    hb.torus(0.37, 0.12, (0.86 + 0.08, 0, 0.78), mug, rot=(math.pi / 2, 0, 0), segs=40, tsegs=14,
+             arc=math.radians(200), start=math.radians(-100), scale=(1.0, 1.2, 1.0))
+    hb.obj("mug_handle", bevel=0.0, parent=rt)
+    bb = MB()
+    bb.lathe([(0.835, 0.42), (0.855, 0.44), (0.87, 0.74), (0.85, 0.76), (0.835, 0.76)], (0, 0, 0), band, segs=64)
+    bb.obj("mug_band", bevel=0.0, parent=rt)
+    cf = MB()
+    cf.cyl(0.735, 0.03, (0, 0, 1.33), mat_clay("#4A2F22", rough=0.25, rim=0.1, spec=0.6), segs=64)
+    cf.obj("coffee", bevel=0.0, parent=rt)
+    steam = mat_glowclay("#DCE6F7", emission=0.2, glow=0.15, rough=0.6)
+    for k, (x0, ph, top) in enumerate(((-0.32, 0.0, 2.55), (0.05, 2.2, 2.85), (0.38, 4.0, 2.5))):
+        n = 7
+        pts = [(x0 + 0.13 * math.sin(ph + 2.4 * math.pi * i / (n - 1)), 0.0, 1.38 + (top - 1.38) * i / (n - 1))
+               for i in range(n)]
+        rad = [0.55, 0.95, 1.0, 0.9, 0.75, 0.55, 0.3]
+        tube("steam_%d" % k, pts, 0.11, steam, parent=rt, res=10, radii=rad, shadow=False)
+    # glowing crescent moon + small star, upper right
+    mc = Vector((1.3, -0.1, 2.55))
+    Rm, n = 0.42, 15
+    moon = []
+    rads = []
+    for i in range(n):
+        t = i / (n - 1)
+        ang = math.radians(60 + 240 * t)
+        moon.append(tuple(mc + Vector((Rm * math.cos(ang), 0, Rm * math.sin(ang)))))
+        rads.append(0.12 + 0.88 * math.sin(math.pi * t) ** 0.8)
+    moonm = mat_glowclay(AMBER_CLAY, emission=0.45, glow=1.0, rough=0.4, emit_hex=AMBER)
+    tube("moon", moon, 0.2, moonm, parent=rt, res=8, bevel_res=6, radii=rads, shadow=False)
+    st = MB()
+    st.puff(star_pts(4, 0.2, 0.07), 0.08, (1.85, -0.1, 1.85), moonm, rot=(math.pi / 2, 0, 0))
+    st.obj("star", bevel=0.0, shadow=False, parent=rt)
+    return 1.6, (0.0, 0.0)
+
+
+def build_perk_retention():
+    rt = root("gift_root", rot=(0, 0, CAM_AZ * 0.45))
+    boxm = mat_clay(OFFWHITE, rough=0.55, rim=0.3)
+    rib = mat_glowclay("#8F78F0", emission=0.12, glow=0.2, rough=0.45, emit_hex=VIOLET)
+    S, Hb, Ls, Lh, w = 1.9, 1.3, 2.06, 0.42, 0.36
+    b = MB()
+    b.box((S, S, Hb), (0, 0, Hb / 2), boxm)
+    b.box((Ls, Ls, Lh), (0, 0, Hb + Lh / 2 - 0.02), boxm)
+    b.obj("gift_box", bevel=0.05, parent=rt)
+    rb = MB()
+    rb.box((w, S + 0.03, Hb - 0.04), (0, 0, Hb / 2 - 0.02), rib)
+    rb.box((S + 0.03, w, Hb - 0.04), (0, 0, Hb / 2 - 0.02), rib)
+    rb.box((w + 0.02, Ls + 0.03, Lh + 0.02), (0, 0, Hb + Lh / 2 - 0.02), rib)
+    rb.box((Ls + 0.03, w + 0.02, Lh + 0.02), (0, 0, Hb + Lh / 2 - 0.02), rib)
+    rb.obj("ribbon", bevel=0.02, parent=rt)
+    top = Hb + Lh - 0.01
+    bow = MB()
+    for sx in (-1, 1):
+        bow.torus(0.36, 0.09, (sx * 0.4, 0, top + 0.3), rib, rot=(math.pi / 2, -sx * math.radians(28), 0),
+                  segs=40, tsegs=12, rscale=(0.55, 1.9), scale=(1.3, 1.0, 1.0))
+        pts = [(0, -0.15), (0.8, -0.15), (0.66, 0.0), (0.8, 0.15), (0, 0.15)]
+        bow.prism(pts, 0.05, (0, 0, top + 0.03), rib, rot=(0, 0, math.radians(-90 + sx * 38)))
+    bow.sphere(0.2, (0, 0, top + 0.14), rib, scale=(1.0, 1.0, 0.85), segs=32, rings=16)
+    bow.obj("bow", bevel=0.0, parent=rt)
+    return 2.1, (0.0, 0.0)
+
+
+def build_perk_procurement():
+    rt = root("robot_root", rot=(0, 0, CAM_AZ * 0.55))
+    shell = mat_clay(OFFWHITE, rough=0.5, rim=0.35)
+    dark = mat_clay(GRAPHITE, rough=0.5, rim=0.4)
+    screen = mat_clay(INK, rough=0.35, rim=0.2, coat=0.4)
+    steel = mat_clay(STEEL, rough=0.4, metal=0.3, rim=0.35)
+    vio = mat_clay("#8F78F0", rough=0.4, rim=0.35)
+    tealm = mat_emit(TEAL, 1.1, 1.0)
+    lg = MB()
+    for sx in (-1, 1):
+        lg.box((0.38, 0.52, 0.42), (sx * 0.33, 0, 0.21), dark)
+    lg.cyl(0.22, 0.16, (0, 0, 1.43), dark, segs=24)
+    lg.obj("legs_neck", bevel=0.06, parent=rt)
+    bd = MB()
+    bd.box((1.35, 1.0, 1.0), (0, 0, 0.42 + 0.5), shell)
+    bd.obj("body", bevel=0.14, seg=4, parent=rt)
+    ch = MB()
+    ch.box((0.72, 0.04, 0.42), (0, -0.5, 0.95), screen)
+    ch.obj("chest", bevel=0.08, seg=3, parent=rt)
+    ar = MB()
+    for sx in (-1, 1):
+        ar.cyl(0.13, 0.62, (sx * 0.8, -0.05, 0.9), steel, rot=(0, sx * math.radians(12), 0), segs=24)
+        ar.sphere(0.2, (sx * 0.87, -0.08, 0.55), steel, segs=24, rings=12)
+    ar.obj("arms", bevel=0.0, parent=rt)
+    hz = 1.5 + 0.63
+    hd = MB()
+    hd.box((1.8, 1.3, 1.26), (0, 0, hz), shell)
+    hd.obj("head", bevel=0.22, seg=5, parent=rt)
+    fc = MB()
+    fc.box((1.4, 0.06, 0.84), (0, -0.66, hz), screen)
+    fc.obj("face", bevel=0.14, seg=4, parent=rt)
+    ey = MB()
+    for sx in (-1, 1):
+        ey.cyl(0.15, 0.04, (sx * 0.33, -0.7, hz + 0.08), tealm, rot=(math.pi / 2, 0, 0), segs=32, scale=(1, 1.3, 1))
+    ey.torus(0.2, 0.04, (0, -0.7, hz - 0.08), tealm, rot=(math.pi / 2, 0, 0), segs=24, tsegs=8,
+             arc=math.radians(130), start=math.radians(205))
+    ey.box((0.3, 0.02, 0.06), (0, -0.53, 1.02), mat_emit(AMBER, 1.0, 0.9))
+    ey.obj("eyes", bevel=0.0, parent=rt)
+    ea = MB()
+    for sx in (-1, 1):
+        ea.cyl(0.25, 0.16, (sx * 0.96, 0, hz), vio, rot=(0, math.pi / 2, 0), segs=32)
+    ea.cyl(0.045, 0.5, (0, 0, hz + 0.63 + 0.25), steel, segs=16)
+    ea.obj("ears_antenna", bevel=0.03, parent=rt)
+    bl = MB()
+    bl.sphere(0.18, (0, 0, hz + 0.63 + 0.58), mat_glowclay(AMBER_CLAY, emission=0.5, glow=1.0, rough=0.35,
+                                                           emit_hex=AMBER), segs=32, rings=16)
+    bl.obj("bulb", bevel=0.0, parent=rt)
+    return 1.8, (0.0, 0.0)
+
+
+def smooth_outline(ctrl, corners=(), n_per=8):
+    """Closed Catmull-Rom outline through ctrl points; the indices in `corners` stay pointed (cusps)."""
+    cp = []
+    for i, p in enumerate(ctrl):
+        cp.append(p)
+        if i in corners:
+            cp.append(p)
+    N = len(cp)
+    out = []
+    for i in range(N):
+        p0, p1, p2, p3 = cp[i - 1], cp[i], cp[(i + 1) % N], cp[(i + 2) % N]
+        if p1 == p2:
+            continue
+        for k in range(n_per):
+            t = k / n_per
+            out.append(tuple(0.5 * (2 * p1[j] + (p2[j] - p0[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t
+                                    + (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * t ** 3) for j in (0, 1)))
+    return out
+
+
+FLAME_CTRL = [(0.0, -1.45), (0.72, -1.28), (1.06, -0.72), (1.06, -0.05), (0.86, 0.42), (1.0, 0.98), (0.56, 0.62),
+              (0.42, 1.12), (0.12, 1.85), (-0.22, 1.12), (-0.46, 0.45), (-0.98, 0.72), (-1.06, 0.02), (-1.0, -0.74),
+              (-0.68, -1.3)]
+
+
+def build_boost_hype():
+    rt = root("flame_root", rot=(-CAM_EL * 0.6, 0, CAM_AZ))
+    outer = mat_glowclay("#FF7A33", emission=0.3, glow=0.4, rough=0.4, emit_hex=ORANGE)
+    mid = mat_glowclay(AMBER_CLAY, emission=0.45, glow=0.55, rough=0.4, emit_hex=AMBER)
+    core = mat_glowclay("#FFF1C9", emission=0.6, glow=0.6, rough=0.4)
+    cy = 0.3   # puff centre sits low in the body so the tongues stay star-shaped around it
+    fl = MB()
+    fl.puff([(x, y + cy) for x, y in smooth_outline(FLAME_CTRL, corners=(5, 8, 11))], 0.95, (0, 0, -cy), outer,
+            rot=(math.pi / 2, 0, 0), power=0.4)
+    fl.obj("flame_outer", bevel=0.0, parent=rt)
+    fm = MB()
+    fm.puff(flame_pts(0.64, 0.92, bend=-0.1, cy=-0.25), 0.72, (0.02, -0.2, -0.38), mid, rot=(math.pi / 2, 0, 0),
+            power=0.4)
+    fm.obj("flame_mid", bevel=0.0, parent=rt)
+    fc = MB()
+    fc.puff(flame_pts(0.34, 0.5, bend=0.06, cy=-0.2), 0.52, (0.03, -0.38, -0.8), core, rot=(math.pi / 2, 0, 0),
+            power=0.4)
+    fc.obj("flame_core", bevel=0.0, parent=rt)
+    return None
+
+
+def build_boost_overclock():
+    rt = root("bolt_root", rot=(-CAM_EL * 0.55, math.radians(-8), CAM_AZ * 0.8))
+    bolt = [(-0.15, 1.45), (-0.65, -0.15), (-0.05, -0.15), (-0.45, -1.45), (0.75, 0.3), (0.15, 0.3), (0.65, 1.45)]
+    bm = MB()
+    bm.prism(bolt, 0.5, (0, 0, 0), mat_glowclay(AMBER_CLAY, emission=0.35, glow=0.6, rough=0.4, emit_hex=AMBER),
+             rot=(math.pi / 2, 0, 0))
+    bm.obj("bolt", bevel=0.09, seg=4, angle=30, parent=rt)
+    return None
+
+
+def build_boost_grant():
+    rt = root("coins_root", rot=(0, 0, CAM_AZ * 0.5))
+    gold = mat_clay(AMBER, rough=0.3, metal=0.65, rim=0.35)
+    R, T = 0.78, 0.22
+    sx, sy = -0.45, 0.25
+    offs = [(0.0, 0.0), (0.05, -0.03), (-0.04, 0.03), (0.04, 0.04), (-0.02, -0.03)]
+    st = MB()
+    for i, (dx, dy) in enumerate(offs):
+        st.cyl(R, T, (sx + dx, sy + dy, T / 2 + i * T), gold, segs=56)
+    tx, ty = sx + offs[-1][0], sy + offs[-1][1]
+    ztop = T * len(offs)
+    st.torus(R * 0.8, 0.035, (tx, ty, ztop), gold, segs=56, tsegs=8)
+    st.obj("stack", bevel=0.045, seg=3, parent=rt)
+    em = MB()
+    em.puff(star_pts(5, 0.36, 0.16), 0.07, (tx, ty, ztop + 0.03), mat_glowclay("#2FB89A", emission=0.7, glow=0.9, rough=0.4, emit_hex=TEAL))
+    em.obj("emblem", bevel=0.0, parent=rt)
+    # one coin standing on its edge, leaning back against the stack, facing the camera
+    lc = _child_root("lean_coin", rt, loc=(0.55, -0.45, 0.0), rot=(math.radians(-18), 0, CAM_AZ * 0.5))
+    co = MB()
+    co.cyl(R, T, (0, 0, R), gold, rot=(math.pi / 2, 0, 0), segs=56)
+    co.torus(R * 0.8, 0.035, (0, -T / 2, R), gold, rot=(math.pi / 2, 0, 0), segs=56, tsegs=8)
+    co.puff(star_pts(5, 0.34, 0.15), 0.08, (0, -T / 2 - 0.02, R), mat_clay("#FFD27A", rough=0.3, metal=0.5, rim=0.3),
+            rot=(math.pi / 2, 0, 0))
+    co.obj("lean_coin", bevel=0.045, seg=3, parent=lc)
+    return 1.8, (-0.15, 0.1)
+
+
+def build_rocket():
+    rt = root("rocket_root", rot=(0, 0, CAM_AZ))
+    hull = mat_clay(OFFWHITE, rough=0.45, rim=0.4)
+    vio = mat_clay("#8F78F0", rough=0.4, rim=0.4)
+    dark = mat_clay(GRAPHITE, rough=0.45, rim=0.4)
+    frame = mat_clay("#B7BFCD", rough=0.3, metal=0.55, rim=0.35)
+    k = 1.15  # body girth
+    bd = MB()
+    bd.lathe([(0, 0.32), (0.42, 0.32), (0.5, 0.46), (0.57, 0.9), (0.59, 1.4), (0.56, 1.9), (0.5, 2.2), (0, 2.2)],
+             (0, 0, 0), hull, segs=64, scale=(k, k, 1))
+    bd.obj("hull", bevel=0.0, parent=rt)
+    nc = MB()
+    nc.lathe([(0, 2.19), (0.5, 2.19), (0.5, 2.21), (0.42, 2.5), (0.3, 2.76), (0.15, 2.94), (0, 3.0)],
+             (0, 0, 0), vio, segs=64, scale=(k, k, 1))
+    nc.obj("nose", bevel=0.0, parent=rt)
+    nz = MB()
+    nz.lathe([(0, 0.34), (0.3, 0.34), (0.26, 0.26), (0.34, 0.04), (0.38, 0.0), (0.0, 0.0)], (0, 0, 0), dark, segs=48,
+             scale=(k, k, 1))
+    nz.obj("nozzle", bevel=0.0, parent=rt)
+    # three fins: two swept out to the sides (slightly behind the hull), one straight back (mostly hidden)
+    fin = [(0.42, 1.28), (0.42, 0.4), (1.12, -0.1), (1.27, 0.2), (1.1, 0.62)]
+    fn = MB()
+    for phi in (25, 155, 90):
+        fn.prism(fin, 0.2, (0, 0, 0), vio, rot=(math.pi / 2, 0, math.radians(phi)))
+    fn.obj("fins", bevel=0.06, seg=3, parent=rt)
+    # porthole facing the camera
+    wz, wr = 1.55, 0.3
+    wy = -0.59 * k
+    wn = MB()
+    wn.torus(wr, 0.075, (0, wy - 0.02, wz), frame, rot=(math.pi / 2, 0, 0), segs=48, tsegs=12)
+    wn.obj("window_frame", bevel=0.0, parent=rt)
+    gl = MB()
+    gl.cyl(wr, 0.05, (0, wy - 0.005, wz), mat_emit_ramp([(0.0, "#2FB89A"), (0.6, TEAL), (1.0, "#BFFFF0")], axis="Z",
+                                                         strength=1.0, glow=0.9, name="porthole"),
+           rot=(math.pi / 2, 0, 0), segs=48)
+    gl.obj("window", bevel=0.0, parent=rt)
+    return None
+
+
 BUILDERS = {
     "gen0_laptop": build_gen0_laptop,
     "gen1_workstation": build_gen1_workstation,
@@ -1616,6 +2159,18 @@ BUILDERS = {
     "research": build_research,
     "viral": build_viral,
     "trophy": build_trophy,
+    "perk_peer_review": build_perk_peer_review,
+    "perk_head_start": build_perk_head_start,
+    "perk_alumni": build_perk_alumni,
+    "perk_grants": build_perk_grants,
+    "perk_press": build_perk_press,
+    "perk_night_shift": build_perk_night_shift,
+    "perk_retention": build_perk_retention,
+    "perk_procurement": build_perk_procurement,
+    "boost_hype": build_boost_hype,
+    "boost_overclock": build_boost_overclock,
+    "boost_grant": build_boost_grant,
+    "rocket": build_rocket,
 }
 
 

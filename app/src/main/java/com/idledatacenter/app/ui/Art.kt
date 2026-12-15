@@ -9,6 +9,8 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import com.idledatacenter.app.R
+import com.idledatacenter.app.game.BoostType
+import com.idledatacenter.app.game.Perks
 
 /**
  * The rendered 3D pictures (made in Blender by art/build_icons.py). Numbers 0..9 are the kinds of
@@ -19,6 +21,36 @@ object Arts {
     const val RESEARCH = 11
     const val VIRAL = 12
     const val TROPHY = 13
+    const val PERK_PEER_REVIEW = 14
+    const val PERK_HEAD_START = 15
+    const val PERK_ALUMNI = 16
+    const val PERK_GRANTS = 17
+    const val PERK_PRESS = 18
+    const val PERK_NIGHT_SHIFT = 19
+    const val PERK_RETENTION = 20
+    const val PERK_PROCUREMENT = 21
+    const val HYPE = 22
+    const val OVERCLOCK = 23
+    const val GRANT = 24
+    const val ROCKET = 25
+
+    /** The picture for a perk, by its id in [Perks]. */
+    fun perk(id: String): Int = when (id) {
+        Perks.PEER_REVIEW -> PERK_PEER_REVIEW
+        Perks.HEAD_START -> PERK_HEAD_START
+        Perks.ALUMNI -> PERK_ALUMNI
+        Perks.GRANTS -> PERK_GRANTS
+        Perks.PRESS -> PERK_PRESS
+        Perks.NIGHT_SHIFT -> PERK_NIGHT_SHIFT
+        Perks.RETENTION -> PERK_RETENTION
+        else -> PERK_PROCUREMENT
+    }
+
+    /** The picture for a viral boost. */
+    fun boost(type: BoostType): Int = when (type) {
+        BoostType.HYPE -> HYPE
+        BoostType.OVERCLOCK -> OVERCLOCK
+    }
 
     internal val drawables = intArrayOf(
         R.drawable.art_gen0,
@@ -35,6 +67,18 @@ object Arts {
         R.drawable.art_research,
         R.drawable.art_viral,
         R.drawable.art_trophy,
+        R.drawable.art_perk_peer_review,
+        R.drawable.art_perk_head_start,
+        R.drawable.art_perk_alumni,
+        R.drawable.art_perk_grants,
+        R.drawable.art_perk_press,
+        R.drawable.art_perk_night_shift,
+        R.drawable.art_perk_retention,
+        R.drawable.art_perk_procurement,
+        R.drawable.art_boost_hype,
+        R.drawable.art_boost_overclock,
+        R.drawable.art_boost_grant,
+        R.drawable.art_rocket,
     )
 }
 

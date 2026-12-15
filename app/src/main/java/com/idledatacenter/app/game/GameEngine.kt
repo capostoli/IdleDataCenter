@@ -7,8 +7,19 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-/** What the player got for tapping a viral moment. */
-data class EventOutcome(val icon: String, val title: String, val detail: String)
+/** The kinds of thing a viral moment can hand out. */
+enum class OutcomeKind { HYPE, OVERCLOCK, GRANT, TALENT, BREAKTHROUGH }
+
+/** What the player got for tapping a viral moment. [paid] is true when parameters were handed out. */
+data class EventOutcome(
+    val kind: OutcomeKind,
+    val icon: String,
+    val title: String,
+    val detail: String,
+    val paid: Boolean = false,
+    /** The kind of compute a Talent Poach staffed, or -1. */
+    val index: Int = -1,
+)
 
 /**
  * All game rules. Pure Kotlin with no Android dependencies so it can be unit tested on the JVM.
@@ -343,7 +354,7 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
             else -> {
                 val grant = max(potentialPerSecond() * Balance.GRANT_SECONDS, Balance.GRANT_MINIMUM)
                 earn(grant)
-                EventOutcome("💰", "Compute Grant", "+${Fmt.number(grant, state.scientific)} parameters")
+                EventOutcome(OutcomeKind.GRANT, "💰", "Compute Grant", "+${Fmt.number(grant, state.scientific)} parameters", paid = true)
             }
         }
     }
@@ -363,12 +374,12 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
         gen.automated = true
         gen.running = true
         val def = Generators.all[index]
-        return EventOutcome("🤝", "Talent Poach", "${def.managerName} joins for free to run your ${GoalBook.plural(def.name)}")
+        return EventOutcome(OutcomeKind.TALENT, "🤝", "Talent Poach", "${def.managerName} joins for free to run your ${GoalBook.plural(def.name)}", index = index)
     }
 
     private fun breakthrough(def: UpgradeDef): EventOutcome {
         state.upgrades.add(def.id)
-        return EventOutcome("💡", "Breakthrough", "${def.name} researched for free")
+        return EventOutcome(OutcomeKind.BREAKTHROUGH, "💡", "Breakthrough", "${def.name} researched for free")
     }
 
     /** Starts a boost directly, as the daily grant's last step does. */
@@ -379,7 +390,8 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
     private fun applyBoost(type: BoostType): EventOutcome {
         state.boost = type
         state.boostRemaining = boostDuration(type)
-        return EventOutcome(type.icon, type.title, "${type.effect} for ${state.boostRemaining.toInt()}s")
+        val kind = if (type == BoostType.HYPE) OutcomeKind.HYPE else OutcomeKind.OVERCLOCK
+        return EventOutcome(kind, type.icon, type.title, "${type.effect} for ${state.boostRemaining.toInt()}s")
     }
 
     // ---------------------------------------------------------------- prestige

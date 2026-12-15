@@ -236,7 +236,7 @@ private fun PerkRow(perk: PerkUi, onBuy: () -> Unit) {
     val owned = perk.current != null
     Panel(borderColor = if (owned) Palette.Violet.copy(alpha = 0.4f) else Palette.Outline) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(perk.icon, size = 40.dp, dimmed = !owned && !perk.affordable)
+            IconBadge(perk.icon, size = 44.dp, dimmed = !owned && !perk.affordable, art = perk.art)
             Column(
                 modifier = Modifier
                     .weight(1f)

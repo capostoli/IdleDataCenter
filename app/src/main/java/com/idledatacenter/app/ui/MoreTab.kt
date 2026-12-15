@@ -53,6 +53,8 @@ fun MoreTab(
     onImport: (String) -> Boolean,
     onDebugGrant: () -> Unit,
     onDebugEvent: () -> Unit,
+    onReduceMotion: (Boolean) -> Unit,
+    onDebugWarp: () -> Unit = {},
 ) {
     var section by rememberSaveable { mutableStateOf(MoreSection.ACHIEVEMENTS) }
     var confirmingReset by remember { mutableStateOf(false) }
@@ -136,6 +138,7 @@ fun MoreTab(
                         ToggleRow("Sound effects", ui.settings.soundOn, onSound)
                         ToggleRow("Haptic feedback", ui.settings.hapticsOn, onHaptics)
                         ToggleRow("Scientific notation", ui.settings.scientific, onScientific)
+                        ToggleRow("Reduce motion", ui.settings.reduceMotion, onReduceMotion)
                     }
                 }
                 item(key = "credits") {
@@ -243,6 +246,14 @@ fun MoreTab(
                                     modifier = Modifier.weight(1f),
                                 )
                             }
+                            Spacer(Modifier.height(8.dp))
+                            ActionButton(
+                                title = "Preview paradigm warp",
+                                enabled = true,
+                                accent = Palette.Violet,
+                                onClick = onDebugWarp,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                 }

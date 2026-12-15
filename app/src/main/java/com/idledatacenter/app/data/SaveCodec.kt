@@ -78,6 +78,7 @@ object SaveCodec {
         root.put("soundOn", state.soundOn)
         root.put("hapticsOn", state.hapticsOn)
         root.put("scientific", state.scientific)
+        root.put("reduceMotion", state.reduceMotion)
         root.put("buyMode", state.buyMode.name)
         return root.toString()
     }
@@ -175,6 +176,7 @@ object SaveCodec {
         state.soundOn = root.optBoolean("soundOn", true)
         state.hapticsOn = root.optBoolean("hapticsOn", true)
         state.scientific = root.optBoolean("scientific", false)
+        state.reduceMotion = root.optBoolean("reduceMotion", false)
         state.buyMode = BuyMode.entries.firstOrNull { it.name == root.optString("buyMode") } ?: BuyMode.X1
         state
     } catch (e: Exception) {

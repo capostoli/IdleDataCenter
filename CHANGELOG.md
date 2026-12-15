@@ -174,3 +174,51 @@ short list.
 52. **Where output comes from.** Stats shows each kind of compute's share of income with bars,
     and every lab-wide multiplier (citations, Peer Review, the lab-wide bonus, research,
     achievements, an active boost).
+
+## Round 10: animations
+
+53. **Parameters fly into the counter.** Claiming a goal, collecting a viral moment, the daily
+    grant and the welcome-back report each send a spray of glowing parameters along a curve into
+    the big counter, which swells as they land. One effects layer draws every particle on a single
+    canvas, and it only runs while something is in flight.
+54. **Rocket launch.** Shipping a model plays a three-second launch: a dark sky, smoke rolling off
+    the pad, a flame attached to the nozzle, a long soft trail, and then the payoff (citations
+    earned, how productive the next lab starts). Tap to skip.
+55. **Paradigm warp.** Starting a new paradigm streaks the stars past, flashes, and names the new
+    paradigm.
+56. **Purchase sparkle.** Buying compute throws a small burst of sparks and a ring from the button.
+57. **Tab transitions.** Tabs slide and fade a short way in the direction you moved.
+58. **Welcome back, counted.** The welcome-back total counts up, with each kind of compute's share
+    listed under its 3D art. The daily grant's seven-day ladder pops in step by step, and today's
+    step glows.
+59. **Banners arrive with their art popping in**, and achievement banners get a light sweep across
+    them.
+60. **Tab bar life.** Icons hop when picked, and a tab's "something new" dot sends out a ripple.
+61. **Viral moments bob** and have three sparks circling them; collecting one bursts. Fixed: the
+    "Viral moment!" label under the bubble did nothing when tapped. The bubble and its label are
+    now one target.
+62. **Reduce motion** in Settings turns off particles, the launch and warp scenes, tab slides,
+    bobbing and pulsing. It starts switched on when the phone's own animations are off.
+    Debug builds can preview the warp from Settings.
+
+## Round 11: new 3D models
+
+63. **Seven perk models** made in Blender with the same lighting and camera as the rest: a peer
+    review page under a magnifier (Peer Review), a checkered start flag (Head Start), a graduation
+    cap (Alumni Network), a grant application with a seal (Grant Writer), a megaphone (Press
+    Office), a coffee mug under a crescent moon (Night Shift) and a wrapped gift (Retention).
+64. **Boost models:** a flame for Hype, a lightning bolt for Overclock, and a stack of grant coins.
+65. **A rocket** for shipping, used in the launch scene and the ship banner.
+66. **A procurement robot**, ready for the perk in the next round.
+67. **Perk rows** on the Release tab show their model, and unlocking or upgrading a perk now gets
+    a banner with it ("Head Start I", and what it does).
+68. **The boost pill** in the header shows a flame or a bolt, and the citations pill shows the
+    citation scroll instead of an emoji.
+69. **Every banner has art now:** viral moments by what they gave (grant coins, the hire's compute,
+    the research bulb), speed milestones the bolt, a ship the rocket, the daily grant's hype day
+    the flame.
+70. **Goal icons:** hiring and owning goals show the compute they are about, earning goals the
+    grant coins.
+71. **The daily grant's seventh day** shows the hype flame instead of an emoji.
+72. **Art pipeline:** `build_icons.py --webp DIR` writes the 256 px WebPs straight into the app's
+    resources; the README lists all 26 models.

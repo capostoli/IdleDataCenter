@@ -89,6 +89,8 @@ data class PrestigeUi(
 data class PerkUi(
     val id: String,
     val icon: String,
+    /** Picture number in [Arts]. */
+    val art: Int,
     val name: String,
     /** "Level 1 of 3" or "Not owned". */
     val levelLabel: String,
@@ -146,11 +148,14 @@ data class SettingsUi(
     val soundOn: Boolean,
     val hapticsOn: Boolean,
     val scientific: Boolean,
+    val reduceMotion: Boolean,
 )
 
 @Immutable
 data class BoostUi(
     val icon: String,
+    /** Picture number in [Arts]. */
+    val art: Int,
     val title: String,
     val effect: String,
     val secondsLabel: String,
@@ -231,11 +236,17 @@ data class OfflineReport(
     val awayLabel: String,
     /** Null when nothing was earned: the lab had no team. */
     val earnedLabel: String?,
+    /** What was earned, for the count-up. */
+    val earned: Double,
     val capped: Boolean,
-    /** "Gaming Laptop" to "+1.2K", biggest earners first. */
-    val breakdown: List<StatRow>,
+    /** Biggest earners first. */
+    val breakdown: List<OfflineRow>,
     val capLabel: String,
 )
+
+/** One kind of compute's takings while the player was away. */
+@Immutable
+data class OfflineRow(val index: Int, val name: String, val value: String)
 
 /** Today's step on the daily grant ladder. */
 @Immutable
@@ -247,6 +258,17 @@ data class DailyUi(
 )
 
 enum class BannerTone { ACHIEVEMENT, BONUS, RELEASE, TIP, STORY }
+
+/** A full-screen moment that plays once: a ship's launch or a paradigm's warp. */
+sealed interface Celebration {
+    val id: Long
+
+    @Immutable
+    data class Launch(override val id: Long, val citationsLabel: String, val multiplierLabel: String) : Celebration
+
+    @Immutable
+    data class Warp(override val id: Long, val title: String, val detail: String) : Celebration
+}
 
 /** A short notice that slides in at the bottom of the screen. */
 @Immutable

@@ -28,6 +28,7 @@ import com.idledatacenter.app.game.Generators
 import com.idledatacenter.app.game.GoalBook
 import com.idledatacenter.app.game.GoalKind
 import com.idledatacenter.app.game.News
+import com.idledatacenter.app.game.OutcomeKind
 import com.idledatacenter.app.game.Perks
 import com.idledatacenter.app.game.Story
 import com.idledatacenter.app.game.UpgradeDef
@@ -37,9 +38,13 @@ import com.idledatacenter.app.ui.Banner
 import com.idledatacenter.app.ui.BannerTone
 import com.idledatacenter.app.ui.Arts
 import com.idledatacenter.app.ui.BoostUi
+import com.idledatacenter.app.ui.Celebration
 import com.idledatacenter.app.ui.DailyUi
 import com.idledatacenter.app.ui.EndingUi
 import com.idledatacenter.app.ui.FinalProjectUi
+import com.idledatacenter.app.ui.Fx
+import com.idledatacenter.app.ui.FxEvent
+import com.idledatacenter.app.ui.OfflineRow
 import com.idledatacenter.app.ui.GeneratorUi
 import com.idledatacenter.app.ui.GoalUi
 import com.idledatacenter.app.ui.LabBonusUi
@@ -95,6 +100,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     /** Big moments that deserve a stronger buzz than a button tap. Collected by the screen. */
     val haptics = MutableSharedFlow<Haptic>(extraBufferCapacity = 8)
 
+    /** Particles to play on the effects layer. Collected by the screen. */
+    val fxEvents = MutableSharedFlow<FxEvent>(extraBufferCapacity = 16)
+
     /** Per-generator run progress (0..1), written every frame and read only while drawing. */
     val progress: List<MutableFloatState> = List(Generators.size) { mutableFloatStateOf(0f) }
 
@@ -110,6 +118,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     /** The ending screen, while it is open. */
     var ending: EndingUi? by mutableStateOf(null)
         private set
+
+    /** The full-screen launch or warp, while it plays. */
+    var celebration: Celebration? by mutableStateOf(null)
+        private set
+
+    fun dismissCelebration() {
+        celebration = null
+    }
 
     /** Today's daily grant, while it waits to be collected. */
     var daily: DailyUi? by mutableStateOf(null)
@@ -150,10 +166,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                         .filter { it.value > 0.0 }
                         .sortedByDescending { it.value }
                         .take(OFFLINE_BREAKDOWN_ROWS)
-                        .map { StatRow("${Generators.all[it.index].icon}  ${Generators.all[it.index].name}", "+" + num(it.value)) }
+                        .map { OfflineRow(it.index, Generators.all[it.index].name, "+" + num(it.value)) }
                     offlineReport = OfflineReport(
                         awayLabel = Fmt.duration(min(away, engine.maxOfflineSeconds())),
                         earnedLabel = if (earned > 0.0) num(earned) else null,
+                        earned = earned,
                         capped = away > engine.maxOfflineSeconds(),
                         breakdown = breakdown,
                         capLabel = Fmt.duration(engine.maxOfflineSeconds()),
@@ -270,6 +287,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 "${def.name} × ${engine.previousMilestone(gen.owned)}",
                 "Training speed ×${1 shl gainedSpeed}",
                 BannerTone.BONUS,
+                art = Arts.OVERCLOCK,
             )
         }
         if (engine.globalMilestonesReached() > globalBefore) {
@@ -332,6 +350,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun claimGoal(slot: Int) {
         val reward = engine.claimGoal(slot)
         if (reward <= 0.0) return
+        fxEvents.tryEmit(FxEvent.Coins("goal:$slot"))
         play(Sfx.BONUS)
         buzz(Haptic.MILESTONE)
         checkAchievements()
@@ -342,6 +361,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (engine.buyPerk(id)) {
             play(Sfx.UPGRADE)
             buzz(Haptic.MILESTONE)
+            val def = Perks.byId[id]
+            val level = engine.perkLevel(id)
+            if (def != null) {
+                showBanner(
+                    def.icon,
+                    if (def.maxLevel > 1) "${def.name} ${roman(level)}" else def.name,
+                    def.effects[level - 1],
+                    BannerTone.RELEASE,
+                    art = Arts.perk(id),
+                )
+            }
             persist()
             refresh()
         }
@@ -349,15 +379,28 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun collectEvent() {
         val outcome = engine.collectEvent() ?: return
+        fxEvents.tryEmit(FxEvent.Burst("viral"))
+        if (outcome.paid) fxEvents.tryEmit(FxEvent.Coins("viral", 16))
         play(Sfx.BONUS)
-        showBanner(outcome.icon, outcome.title, outcome.detail, BannerTone.BONUS)
+        val art = when (outcome.kind) {
+            OutcomeKind.HYPE -> Arts.HYPE
+            OutcomeKind.OVERCLOCK -> Arts.OVERCLOCK
+            OutcomeKind.GRANT -> Arts.GRANT
+            OutcomeKind.TALENT -> outcome.index.takeIf { it >= 0 }
+            OutcomeKind.BREAKTHROUGH -> Arts.RESEARCH
+        }
+        showBanner(outcome.icon, outcome.title, outcome.detail, BannerTone.BONUS, art = art)
         checkAchievements()
         refresh()
     }
 
     fun shipModel() {
+        val multiplier = engine.shipMultiplier()
         val gained = engine.prestige()
         if (gained < 1.0) return
+        if (!state.reduceMotion) {
+            celebration = Celebration.Launch(System.nanoTime(), num(gained), multiplierLabel(multiplier))
+        }
         play(Sfx.PRESTIGE)
         buzz(Haptic.SHIP)
         popups.forEach { it.value = emptyList() }
@@ -366,6 +409,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             "Model shipped!",
             "+${Fmt.number(gained, state.scientific)} citations. A new lab awaits.",
             BannerTone.RELEASE,
+            art = Arts.ROCKET,
         )
         checkAchievements()
         persist()
@@ -373,6 +417,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissOfflineReport() {
+        if (offlineReport?.earnedLabel != null) fxEvents.tryEmit(FxEvent.Coins(Fx.CENTER, 18))
         offlineReport = null
     }
 
@@ -406,6 +451,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val gained = engine.paradigmShift()
         if (gained == 0) return
         ending = null
+        if (!state.reduceMotion) {
+            celebration = Celebration.Warp(
+                System.nanoTime(),
+                "Paradigm ${roman(state.paradigms + 1)}",
+                "+$gained insight${if (gained == 1) "" else "s"}. Every model you ship\nnow earns ${citationBoostLabel(state.insights)} more citations.",
+            )
+        }
         popups.forEach { it.value = emptyList() }
         play(Sfx.PRESTIGE)
         buzz(Haptic.SHIP)
@@ -430,10 +482,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         daily = null
+        fxEvents.tryEmit(FxEvent.Coins(Fx.CENTER, 18))
         play(Sfx.BONUS)
         buzz(Haptic.MILESTONE)
         if (paid.hype) {
-            showBanner("🔥", "A week in a row!", "Hype Cycle: ${BoostType.HYPE.effect} for ${engine.boostDuration(BoostType.HYPE).toInt()}s", BannerTone.BONUS)
+            showBanner("🔥", "A week in a row!", "Hype Cycle: ${BoostType.HYPE.effect} for ${engine.boostDuration(BoostType.HYPE).toInt()}s", BannerTone.BONUS, art = Arts.HYPE)
         }
         checkAchievements()
         persist()
@@ -471,12 +524,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
+    fun setReduceMotion(on: Boolean) {
+        state.reduceMotion = on
+        refresh()
+    }
+
     /** Wipes all progress, keeping only the player's settings. */
     fun hardReset() {
         val fresh = GameState()
         fresh.soundOn = state.soundOn
         fresh.hapticsOn = state.hapticsOn
         fresh.scientific = state.scientific
+        fresh.reduceMotion = state.reduceMotion
         replaceState(fresh)
     }
 
@@ -502,6 +561,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         engine.grant(max(1e6, state.params * 1000.0))
         checkAchievements()
         refresh()
+    }
+
+    /** Plays the paradigm warp without ending anything, to check how it looks. */
+    fun debugWarp() {
+        if (!isDebuggable) return
+        celebration = Celebration.Warp(System.nanoTime(), "Paradigm ${roman(state.paradigms + 2)}", "A preview of the paradigm shift.\nNothing has changed.")
     }
 
     fun debugTriggerEvent() {
@@ -810,6 +875,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             PerkUi(
                 id = def.id,
                 icon = def.icon,
+                art = Arts.perk(def.id),
                 name = def.name,
                 levelLabel = if (level == 0) "Not owned" else "Level $level of ${def.maxLevel}",
                 current = if (level == 0) null else def.effects[level - 1],
@@ -828,10 +894,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 slot = slot,
                 icon = GoalBook.icon(goal),
                 art = when (goal.kind) {
-                    GoalKind.OWN -> goal.index
+                    GoalKind.OWN, GoalKind.HIRE -> goal.index
                     GoalKind.RESEARCH -> Arts.RESEARCH
                     GoalKind.VIRAL -> Arts.VIRAL
-                    else -> null
+                    GoalKind.EARN -> Arts.GRANT
+                    GoalKind.TAPS -> null
                 },
                 text = GoalBook.describe(goal, state.scientific),
                 fraction = book.fraction(goal),
@@ -891,7 +958,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             }
 
         val boost = state.boost?.let {
-            BoostUi(it.icon, it.title, it.effect, "${ceil(state.boostRemaining).toInt()}s")
+            BoostUi(it.icon, Arts.boost(it), it.title, it.effect, "${ceil(state.boostRemaining).toInt()}s")
         }
 
         val lowest = gens.minOf { it.owned }
@@ -932,7 +999,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             stats = stats,
             multipliers = multipliers,
             incomeShares = incomeShares,
-            settings = SettingsUi(state.soundOn, state.hapticsOn, state.scientific),
+            settings = SettingsUi(state.soundOn, state.hapticsOn, state.scientific, state.reduceMotion),
             boost = boost,
             eventVisible = state.eventActive,
             eventFraction = (state.eventRemaining / Balance.EVENT_VISIBLE_SECONDS).toFloat().coerceIn(0f, 1f),

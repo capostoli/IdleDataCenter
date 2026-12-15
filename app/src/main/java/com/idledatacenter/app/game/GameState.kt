@@ -93,6 +93,8 @@ class GameState {
     var soundOn = true
     var hapticsOn = true
     var scientific = false
+    /** Fewer particles and overlays, for players who prefer less motion. */
+    var reduceMotion = false
     var buyMode = BuyMode.X1
 
     init {

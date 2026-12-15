@@ -211,6 +211,8 @@ private fun GeneratorCard(
                 }
 
                 Spacer(Modifier.height(8.dp))
+                val fx = LocalFx.current
+                val anchor = "buy:${generator.index}"
                 ActionButton(
                     title = when {
                         owned -> "Buy ×${generator.buyCount}"
@@ -219,10 +221,16 @@ private fun GeneratorCard(
                     },
                     detail = generator.costLabel,
                     enabled = generator.canBuy,
-                    onClick = { onBuy(generator.index) },
+                    onClick = {
+                        // A fizz of sparks off the button for every purchase.
+                        fx.sparkle(anchor)
+                        onBuy(generator.index)
+                    },
                     eta = generator.etaLabel,
                     repeatOnHold = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fxAnchor(fx, anchor),
                 )
             }
         }
@@ -463,7 +471,9 @@ private fun GoalRow(goal: GoalUi, onClaim: (Int) -> Unit) {
                 enabled = true,
                 onClick = { onClaim(goal.slot) },
                 minHeight = 34.dp,
-                modifier = Modifier.width(128.dp),
+                modifier = Modifier
+                    .width(128.dp)
+                    .fxAnchor(LocalFx.current, "goal:${goal.slot}"),
             )
         } else {
             Text(

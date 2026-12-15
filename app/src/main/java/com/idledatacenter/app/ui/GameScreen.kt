@@ -1,6 +1,23 @@
 package com.idledatacenter.app.ui
 
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.runtime.IntState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.slideOutVertically
@@ -21,6 +38,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +54,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ripple
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -122,6 +142,16 @@ fun GameScreen(viewModel: GameViewModel) {
     // Back from any other tab returns to the Lab; back on the Lab leaves the game as usual.
     BackHandler(enabled = tab != Tab.LAB) { tab = Tab.LAB }
 
+    // Players who switched animations off system-wide get the calm version without asking.
+    val context = LocalContext.current
+    val systemReduced = remember(context) {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
+    val reduceMotion = ui.settings.reduceMotion || systemReduced
+    val fx = remember { Fx() }
+    fx.enabled = !reduceMotion
+    LaunchedEffect(viewModel) { viewModel.fxEvents.collect(fx::play) }
+
     // The game loop: one engine step per display frame.
     LaunchedEffect(viewModel) {
         var last = 0L
@@ -134,88 +164,114 @@ fun GameScreen(viewModel: GameViewModel) {
         }
     }
 
-    CompositionLocalProvider(LocalHapticsEnabled provides ui.settings.hapticsOn) {
-        Scaffold(
-            containerColor = Palette.Background,
-            topBar = {
-                Header(
-                    ui = ui,
-                    headline = viewModel.headline,
-                    showBuyMode = tab == Tab.LAB && ui.showBuyMode,
-                    onCycleBuyMode = { viewModel.setBuyMode(ui.buyMode.next()) },
-                )
-            },
-            bottomBar = {
-                BottomBar(
-                    selected = tab,
-                    onSelect = { tab = it },
-                    researchBadge = ui.researchBadge,
-                    teamBadge = ui.teamBadge,
-                    releaseBadge = ui.releaseBadge,
-                )
-            },
-        ) { padding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-            ) {
-                // Each tab keeps its own scroll position and sub-section while you are on another.
-                tabStates.SaveableStateProvider(tab) {
-                    when (tab) {
-                        Tab.LAB -> LabTab(
-                            ui = ui,
-                            progress = viewModel.progress,
-                            popups = viewModel.popups,
-                            bursts = viewModel.milestoneBursts,
-                            onRun = viewModel::tapGenerator,
-                            onBuy = viewModel::buyGenerator,
-                            onClaimGoal = viewModel::claimGoal,
-                            onTrainFinal = viewModel::trainSuperintelligence,
-                            onShiftParadigm = { confirmingShift = true },
+    CompositionLocalProvider(
+        LocalHapticsEnabled provides ui.settings.hapticsOn,
+        LocalFx provides fx,
+        LocalReduceMotion provides reduceMotion,
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Scaffold(
+                containerColor = Palette.Background,
+                topBar = {
+                    Header(
+                        ui = ui,
+                        headline = viewModel.headline,
+                        showBuyMode = tab == Tab.LAB && ui.showBuyMode,
+                        onCycleBuyMode = { viewModel.setBuyMode(ui.buyMode.next()) },
+                    )
+                },
+                bottomBar = {
+                    BottomBar(
+                        selected = tab,
+                        onSelect = { tab = it },
+                        researchBadge = ui.researchBadge,
+                        teamBadge = ui.teamBadge,
+                        releaseBadge = ui.releaseBadge,
+                    )
+                },
+            ) { padding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding),
+                ) {
+                    // Each tab keeps its own scroll position and sub-section while you are on another.
+                    // Switching slides a little toward the tab you picked.
+                    AnimatedContent(
+                        targetState = tab,
+                        transitionSpec = {
+                            if (reduceMotion) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                                (fadeIn(tween(180, delayMillis = 40)) + slideInHorizontally(tween(240)) { w -> dir * w / 14 }) togetherWith
+                                    (fadeOut(tween(110)) + slideOutHorizontally(tween(240)) { w -> -dir * w / 14 })
+                            }
+                        },
+                        label = "tab",
+                    ) { shown ->
+                    tabStates.SaveableStateProvider(shown) {
+                        when (shown) {
+                            Tab.LAB -> LabTab(
+                                ui = ui,
+                                progress = viewModel.progress,
+                                popups = viewModel.popups,
+                                bursts = viewModel.milestoneBursts,
+                                onRun = viewModel::tapGenerator,
+                                onBuy = viewModel::buyGenerator,
+                                onClaimGoal = viewModel::claimGoal,
+                                onTrainFinal = viewModel::trainSuperintelligence,
+                                onShiftParadigm = { confirmingShift = true },
+                            )
+                            Tab.RESEARCH -> ResearchTab(ui, onBuy = viewModel::buyUpgrade, onBuyAll = viewModel::buyAllResearch)
+                            Tab.TEAM -> TeamTab(ui, onHire = viewModel::hireManager, onHireAll = viewModel::hireAll)
+                            Tab.RELEASE -> ReleaseTab(ui, onShip = viewModel::shipModel, onBuyPerk = viewModel::buyPerk)
+                            Tab.MORE -> MoreTab(
+                                ui = ui,
+                                isDebuggable = viewModel.isDebuggable,
+                                onSound = viewModel::setSound,
+                                onHaptics = viewModel::setHaptics,
+                                onScientific = viewModel::setScientific,
+                                onHardReset = viewModel::hardReset,
+                                onExport = viewModel::exportSave,
+                                onImport = viewModel::importSave,
+                                onDebugGrant = viewModel::debugGrant,
+                                onDebugEvent = viewModel::debugTriggerEvent,
+                                onReduceMotion = viewModel::setReduceMotion,
+                                onDebugWarp = viewModel::debugWarp,
+                            )
+                        }
+                    }
+                    }
+
+                    // Overlays live at the bottom, toast-style, so they never cover the controls at
+                    // the top of a tab. The bubble rides above the banner when both are showing.
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.End,
+                    ) {
+                        EventBubble(
+                            visible = ui.eventVisible,
+                            fraction = ui.eventFraction,
+                            onClick = viewModel::collectEvent,
                         )
-                        Tab.RESEARCH -> ResearchTab(ui, onBuy = viewModel::buyUpgrade, onBuyAll = viewModel::buyAllResearch)
-                        Tab.TEAM -> TeamTab(ui, onHire = viewModel::hireManager, onHireAll = viewModel::hireAll)
-                        Tab.RELEASE -> ReleaseTab(ui, onShip = viewModel::shipModel, onBuyPerk = viewModel::buyPerk)
-                        Tab.MORE -> MoreTab(
-                            ui = ui,
-                            isDebuggable = viewModel.isDebuggable,
-                            onSound = viewModel::setSound,
-                            onHaptics = viewModel::setHaptics,
-                            onScientific = viewModel::setScientific,
-                            onHardReset = viewModel::hardReset,
-                            onExport = viewModel::exportSave,
-                            onImport = viewModel::importSave,
-                            onDebugGrant = viewModel::debugGrant,
-                            onDebugEvent = viewModel::debugTriggerEvent,
+                        BannerHost(
+                            banner = viewModel.banner,
+                            onDismiss = viewModel::dismissBanner,
                         )
                     }
                 }
-
-                // Overlays live at the bottom, toast-style, so they never cover the controls at
-                // the top of a tab. The bubble rides above the banner when both are showing.
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.End,
-                ) {
-                    EventBubble(
-                        visible = ui.eventVisible,
-                        fraction = ui.eventFraction,
-                        onClick = viewModel::collectEvent,
-                    )
-                    BannerHost(
-                        banner = viewModel.banner,
-                        onDismiss = viewModel::dismissBanner,
-                    )
-                }
             }
+            CelebrationHost(viewModel.celebration, onDone = viewModel::dismissCelebration)
+            // Particles fly over everything, the header and the tab bar included.
+            FxLayer(fx)
         }
 
         viewModel.offlineReport?.let { report ->
-            OfflineDialog(report, onDismiss = viewModel::dismissOfflineReport)
+            OfflineDialog(report, scientific = ui.settings.scientific, onDismiss = viewModel::dismissOfflineReport)
         }
         // The daily grant waits its turn behind any other dialog rather than stacking on top.
         val dailyOffer = viewModel.daily
@@ -259,7 +315,11 @@ fun GameScreen(viewModel: GameViewModel) {
 }
 
 @Composable
-private fun OfflineDialog(report: OfflineReport, onDismiss: () -> Unit) {
+private fun OfflineDialog(report: OfflineReport, scientific: Boolean, onDismiss: () -> Unit) {
+    // The total counts up from zero, so coming back feels like collecting something.
+    val reduce = LocalReduceMotion.current
+    val shown = remember { Animatable(if (reduce) 1f else 0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, tween(1300, delayMillis = 150, easing = FastOutSlowInEasing)) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Palette.SurfaceHigh,
@@ -284,7 +344,7 @@ private fun OfflineDialog(report: OfflineReport, onDismiss: () -> Unit) {
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "+${report.earnedLabel}",
+                    text = "+" + if (shown.value >= 1f) report.earnedLabel else Fmt.number(report.earned * shown.value, scientific),
                     color = Palette.Teal,
                     fontWeight = FontWeight.Black,
                     fontSize = 32.sp,
@@ -294,8 +354,13 @@ private fun OfflineDialog(report: OfflineReport, onDismiss: () -> Unit) {
                 if (report.breakdown.size > 1) {
                     Spacer(Modifier.height(12.dp))
                     for (row in report.breakdown) {
-                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                            Text(row.label, color = Palette.TextDim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        ) {
+                            TierArt(row.index, 24.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(row.name, color = Palette.TextDim, fontSize = 13.sp, modifier = Modifier.weight(1f))
                             Text(row.value, color = Palette.Text, fontSize = 13.sp, style = MaterialTheme.typography.bodyMedium.tabular())
                         }
                     }
@@ -381,14 +446,37 @@ private fun DailyDialog(daily: DailyUi, onCollect: () -> Unit) {
                     lineHeight = 20.sp,
                 )
                 Spacer(Modifier.height(14.dp))
+                val reduce = LocalReduceMotion.current
+                val glow = if (reduce) {
+                    remember { mutableFloatStateOf(0f) }
+                } else {
+                    rememberInfiniteTransition(label = "today").animateFloat(
+                        initialValue = 0f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+                        label = "todayGlow",
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     for (step in 1..7) {
                         val reached = step <= daily.day
                         val today = step == daily.day
+                        // The ladder fills in one step at a time, landing on today.
+                        val appear = remember { Animatable(if (reduce) 1f else 0f) }
+                        LaunchedEffect(Unit) {
+                            delay(step * 70L)
+                            appear.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 420f))
+                        }
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(1f)
+                                .graphicsLayer {
+                                    val pop = appear.value * (if (today) 1f + 0.08f * glow.value else 1f)
+                                    scaleX = pop
+                                    scaleY = pop
+                                    alpha = appear.value.coerceIn(0f, 1f)
+                                }
                                 .height(34.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
@@ -400,12 +488,16 @@ private fun DailyDialog(daily: DailyUi, onCollect: () -> Unit) {
                                 )
                                 .border(1.dp, if (step == 7) Palette.AmberDeep else Color.Transparent, RoundedCornerShape(8.dp)),
                         ) {
-                            Text(
-                                text = if (step == 7) "🔥" else step.toString(),
-                                color = if (today) Palette.Background else Palette.Text,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                            )
+                            if (step == 7) {
+                                ArtImage(Arts.HYPE, 26.dp)
+                            } else {
+                                Text(
+                                    text = step.toString(),
+                                    color = if (today) Palette.Background else Palette.Text,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                )
+                            }
                         }
                     }
                 }
@@ -466,11 +558,14 @@ private fun Header(ui: UiState, headline: String, showBuyMode: Boolean, onCycleB
                 onClick = onCycleBuyMode,
             )
         }
+        val fx = LocalFx.current
         RollingCounter(
             value = ui.params,
             scientific = ui.settings.scientific,
             color = Palette.Teal,
             fontSize = 40.sp,
+            arrivals = fx.arrivals,
+            modifier = Modifier.fxAnchor(fx, Fx.COUNTER),
         )
         // Fixed height, so the boost and citation pills appearing never nudge the screen down.
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(30.dp)) {
@@ -484,13 +579,14 @@ private fun Header(ui: UiState, headline: String, showBuyMode: Boolean, onCycleB
             Spacer(Modifier.weight(1f))
             if (ui.boost != null) {
                 Pill(
-                    text = "${ui.boost.icon} ${ui.boost.effect} · ${ui.boost.secondsLabel}",
+                    text = "${ui.boost.effect} · ${ui.boost.secondsLabel}",
                     color = Palette.Amber,
+                    art = ui.boost.art,
                 )
             }
             if (ui.citationBonusLabel != null) {
                 Spacer(Modifier.width(6.dp))
-                Pill(text = "📜 ${ui.citationBonusLabel}", color = Palette.Violet)
+                Pill(text = ui.citationBonusLabel, color = Palette.Violet, art = Arts.CITATION)
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -573,20 +669,29 @@ private fun BuyModeChip(mode: BuyMode, visible: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Pill(text: String, color: Color) {
-    Text(
-        text = text,
-        color = color,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-        style = MaterialTheme.typography.labelMedium.tabular(),
+private fun Pill(text: String, color: Color, art: Int? = null) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(CircleShape)
             .background(color.copy(alpha = 0.14f))
             .border(1.dp, color.copy(alpha = 0.4f), CircleShape)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    )
+            .padding(start = if (art != null) 4.dp else 10.dp, end = 10.dp, top = 2.dp, bottom = 2.dp),
+    ) {
+        if (art != null) {
+            ArtImage(art, 22.dp)
+            Spacer(Modifier.width(3.dp))
+        }
+        Text(
+            text = text,
+            color = color,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            style = MaterialTheme.typography.labelMedium.tabular(),
+            modifier = Modifier.padding(vertical = 2.dp),
+        )
+    }
 }
 
 // ------------------------------------------------------------------------ bottom bar
@@ -599,6 +704,17 @@ private fun BottomBar(
     teamBadge: Boolean,
     releaseBadge: Boolean,
 ) {
+    val reduce = LocalReduceMotion.current
+    val badgePulse = if (reduce) {
+        remember { mutableFloatStateOf(0f) }
+    } else {
+        rememberInfiniteTransition(label = "badge").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+            label = "badgeRing",
+        )
+    }
     NavigationBar(containerColor = Palette.Surface, tonalElevation = 0.dp) {
         for (tab in Tab.entries) {
             val badge = when (tab) {
@@ -611,14 +727,38 @@ private fun BottomBar(
                 selected = tab == selected,
                 onClick = hapticClick { onSelect(tab) },
                 icon = {
+                    // The icon hops when its tab is picked.
+                    val hop = remember { Animatable(1f) }
+                    LaunchedEffect(tab == selected) {
+                        if (tab == selected && !reduce) {
+                            hop.snapTo(0.72f)
+                            hop.animateTo(1f, spring(dampingRatio = 0.38f, stiffness = 420f))
+                        }
+                    }
                     Box {
-                        Text(tab.icon, fontSize = 20.sp)
+                        Text(
+                            text = tab.icon,
+                            fontSize = 20.sp,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = hop.value
+                                scaleY = hop.value
+                            },
+                        )
                         if (badge) {
-                            // Something on this tab is affordable right now.
+                            // Something on this tab is affordable right now; a ring ripples off it.
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .size(9.dp)
+                                    .drawBehind {
+                                        val t = badgePulse.value
+                                        if (t > 0f) {
+                                            drawCircle(
+                                                color = Palette.Amber.copy(alpha = (1f - t) * 0.6f),
+                                                radius = size.minDimension / 2 * (1f + t * 1.3f),
+                                            )
+                                        }
+                                    }
                                     .clip(CircleShape)
                                     .background(Palette.Amber)
                                     .border(1.5.dp, Palette.Surface, CircleShape),
@@ -653,21 +793,57 @@ private fun EventBubble(
         exit = scaleOut() + fadeOut(),
         modifier = modifier,
     ) {
-        val pulse by rememberInfiniteTransition(label = "viral").animateFloat(
+        val reduce = LocalReduceMotion.current
+        val fx = LocalFx.current
+        val transition = rememberInfiniteTransition(label = "viral")
+        val pulse by transition.animateFloat(
             initialValue = 0.94f,
             targetValue = 1.06f,
             animationSpec = infiniteRepeatable(tween(550), RepeatMode.Reverse),
             label = "viralScale",
         )
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        // Bobs gently and has three sparks circling it, so it catches the eye at the edge of view.
+        val orbit by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
+            label = "viralOrbit",
+        )
+        // The label is part of the target too: a thumb aimed at the words should still collect it.
+        val interaction = remember { MutableInteractionSource() }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = hapticClick(onClick),
+                )
+                .semantics { contentDescription = "Collect the viral moment bonus" },
+        ) {
             Box(
                 modifier = Modifier
                     .size(72.dp)
+                    .fxAnchor(fx, "viral")
                     .graphicsLayer {
-                        scaleX = pulse
-                        scaleY = pulse
+                        val p = if (reduce) 1f else pulse
+                        scaleX = p
+                        scaleY = p
+                        if (!reduce) translationY = sin(orbit * 2 * PI.toFloat() * 2) * 3.dp.toPx()
                     }
                     .drawBehind {
+                        if (!reduce) {
+                            val r = size.minDimension / 2 + 5.dp.toPx()
+                            for (k in 0 until 3) {
+                                val a = (orbit + k / 3f) * 2 * PI.toFloat()
+                                drawCircle(
+                                    color = if (k == 0) Palette.Teal else if (k == 1) Palette.Violet else Palette.AmberDeep,
+                                    radius = 2.6.dp.toPx(),
+                                    center = Offset(center.x + r * cos(a), center.y + r * sin(a)),
+                                )
+                            }
+                        }
                         val stroke = 4.dp.toPx()
                         drawArc(
                             color = Palette.Amber,
@@ -682,8 +858,7 @@ private fun EventBubble(
                     .padding(8.dp)
                     .clip(CircleShape)
                     .background(Brush.radialGradient(listOf(Color(0xFF4A3B7A), Palette.SurfaceHigh)))
-                    .clickable(role = Role.Button, onClick = hapticClick(onClick))
-                    .semantics { contentDescription = "Collect the viral moment bonus" },
+                    .indication(interaction, ripple()),
                 contentAlignment = Alignment.Center,
             ) {
                 ArtImage(Arts.VIRAL, 46.dp)
@@ -726,18 +901,48 @@ private fun BannerHost(banner: Banner?, onDismiss: () -> Unit, modifier: Modifie
                 BannerTone.TIP -> Palette.Teal
                 BannerTone.STORY -> Palette.Violet
             }
+            val reduce = LocalReduceMotion.current
+            // Achievements get a sweep of light across the banner; every icon pops in.
+            val shine = remember(shown.id) { Animatable(if (reduce) 1f else 0f) }
+            val pop = remember(shown.id) { Animatable(if (reduce) 1f else 0.55f) }
+            LaunchedEffect(shown.id) {
+                launch { pop.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 380f)) }
+                if (shown.tone == BannerTone.ACHIEVEMENT) {
+                    delay(220)
+                    shine.animateTo(1f, tween(850, easing = FastOutSlowInEasing))
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(Palette.SurfaceHigh)
+                    .drawWithContent {
+                        drawContent()
+                        val t = shine.value
+                        if (t in 0.001f..0.999f) {
+                            val band = size.width * 0.35f
+                            val x = -band + (size.width + band * 2) * t
+                            drawRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent),
+                                    start = Offset(x - band / 2, 0f),
+                                    end = Offset(x + band / 2, size.height),
+                                ),
+                            )
+                        }
+                    }
                     .border(1.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
                     // Banners float over the end of the list, so let a tap clear them early.
                     .clickable(onClickLabel = "Dismiss", onClick = onDismiss)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (shown.art != null) ArtImage(shown.art, 34.dp) else Text(shown.icon, fontSize = 24.sp)
+                val popIn = Modifier.graphicsLayer {
+                    scaleX = pop.value
+                    scaleY = pop.value
+                }
+                if (shown.art != null) ArtImage(shown.art, 34.dp, modifier = popIn) else Text(shown.icon, fontSize = 24.sp, modifier = popIn)
                 Column(modifier = Modifier.padding(start = 12.dp)) {
                     Text(
                         text = shown.title,
@@ -766,8 +971,23 @@ private fun BannerHost(banner: Banner?, onDismiss: () -> Unit, modifier: Modifie
  * rolls up over half a second so the gain registers.
  */
 @Composable
-private fun RollingCounter(value: Double, scientific: Boolean, color: Color, fontSize: TextUnit) {
+private fun RollingCounter(
+    value: Double,
+    scientific: Boolean,
+    color: Color,
+    fontSize: TextUnit,
+    arrivals: IntState,
+    modifier: Modifier = Modifier,
+) {
     var shown by remember { mutableDoubleStateOf(value) }
+    // A quick swell each time flying parameters land in it.
+    val swell = remember { Animatable(1f) }
+    val landed = arrivals.intValue
+    LaunchedEffect(landed) {
+        if (landed == 0) return@LaunchedEffect
+        swell.snapTo(1.07f)
+        swell.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 500f))
+    }
     LaunchedEffect(value) {
         val start = shown
         if (value <= start || value - start < start * 0.08 + 1.0) {
@@ -786,5 +1006,10 @@ private fun RollingCounter(value: Double, scientific: Boolean, color: Color, fon
         lineHeight = fontSize * 1.15f,
         maxLines = 1,
         style = MaterialTheme.typography.displaySmall.tabular(),
+        modifier = modifier.graphicsLayer {
+            scaleX = swell.value
+            scaleY = swell.value
+            transformOrigin = TransformOrigin(0f, 0.5f)
+        },
     )
 }
