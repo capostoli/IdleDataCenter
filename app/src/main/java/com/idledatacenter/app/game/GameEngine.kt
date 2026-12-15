@@ -62,7 +62,8 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
         var mult = upgradeMultiplier(index) *
             2.0.pow(globalMilestonesReached()) *
             citationMultiplier() *
-            achievementMultiplier()
+            achievementMultiplier() *
+            2.0.pow(perkLevel(Perks.PEER_REVIEW))
         if (withBoost && state.boost == BoostType.HYPE) mult *= 7.0
         return mult
     }
@@ -146,11 +147,14 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
     }
 
     /** Scales what team members cost. */
-    fun managerCostMultiplier(): Double = 1.0
+    fun managerCostMultiplier(): Double = Perks.alumniCostMultiplier[perkLevel(Perks.ALUMNI)]
+
+    /** What it costs to hire the team member for one kind of compute. */
+    fun managerCost(index: Int): Double = Generators.all[index].managerCost * managerCostMultiplier()
 
     fun hireManager(index: Int): Boolean {
         val gen = state.generators[index]
-        val cost = Generators.all[index].managerCost * managerCostMultiplier()
+        val cost = managerCost(index)
         if (gen.automated || gen.owned == 0 || !canAfford(cost)) return false
         state.params -= cost
         gen.automated = true
@@ -246,7 +250,7 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
      * was in flight finishes once. Temporary boosts do not apply. Returns parameters earned.
      */
     fun simulateOffline(seconds: Double): Double {
-        val elapsed = seconds.coerceIn(0.0, Balance.MAX_OFFLINE_SECONDS)
+        val elapsed = seconds.coerceIn(0.0, maxOfflineSeconds())
         if (elapsed <= 0.0) return 0.0
         var earned = 0.0
         for (i in state.generators.indices) earned += advance(i, elapsed, withBoost = false)
@@ -256,9 +260,14 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
     // ---------------------------------------------------------------- viral moments
 
     private fun scheduleNextEvent() {
-        state.nextEventIn = Balance.EVENT_MIN_DELAY +
-            random.nextDouble() * (Balance.EVENT_MAX_DELAY - Balance.EVENT_MIN_DELAY)
+        val sooner = if (perkLevel(Perks.PRESS) >= 1) 0.7 else 1.0
+        state.nextEventIn = sooner * (
+            Balance.EVENT_MIN_DELAY + random.nextDouble() * (Balance.EVENT_MAX_DELAY - Balance.EVENT_MIN_DELAY)
+            )
     }
+
+    /** How long a viral boost lasts, after perks. */
+    fun boostDuration(type: BoostType): Double = type.duration * if (perkLevel(Perks.PRESS) >= 2) 1.5 else 1.0
 
     /** Forces a viral moment to appear now. Used by the debug menu and tests. */
     fun triggerEvent() {
@@ -284,8 +293,8 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
 
     private fun applyBoost(type: BoostType): EventOutcome {
         state.boost = type
-        state.boostRemaining = type.duration
-        return EventOutcome(type.icon, type.title, "${type.effect} for ${type.duration.toInt()}s")
+        state.boostRemaining = boostDuration(type)
+        return EventOutcome(type.icon, type.title, "${type.effect} for ${state.boostRemaining.toInt()}s")
     }
 
     // ---------------------------------------------------------------- prestige
@@ -326,19 +335,51 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
 
         state.params = 0.0
         state.runEarnings = 0.0
+        val keepTeam = perkLevel(Perks.RETENTION) > 0
         for (gen in state.generators) {
             gen.owned = 0
             gen.progress = 0.0
             gen.running = false
-            gen.automated = false
+            if (!keepTeam) gen.automated = false
         }
         state.generators[0].owned = 1
+        for (i in 0 until perkLevel(Perks.HEAD_START)) {
+            state.generators[i].owned = maxOf(state.generators[i].owned, Perks.HEAD_START_UNITS)
+        }
         state.upgrades.clear()
         state.boost = null
         state.boostRemaining = 0.0
         goals.reset()
         return gained
     }
+
+    // ---------------------------------------------------------------- perks
+
+    fun perkLevel(id: String): Int = state.perks[id] ?: 0
+
+    /** Citations that can still be spent on perks. */
+    fun availableCitations(): Double = max(0.0, state.citations - state.citationsSpent)
+
+    /** Price of the next level of a perk, or null once it is maxed. */
+    fun perkCost(id: String): Double? {
+        val def = Perks.byId[id] ?: return null
+        return def.costs.getOrNull(perkLevel(id))
+    }
+
+    fun buyPerk(id: String): Boolean {
+        val cost = perkCost(id) ?: return false
+        if (availableCitations() < cost) return false
+        state.citationsSpent += cost
+        state.perks[id] = perkLevel(id) + 1
+        return true
+    }
+
+    /** The longest stretch of time away that still pays out. */
+    fun maxOfflineSeconds(): Double =
+        Balance.MAX_OFFLINE_SECONDS + perkLevel(Perks.NIGHT_SHIFT) * Perks.NIGHT_SHIFT_HOURS * 3600.0
+
+    /** Scales goal rewards. */
+    fun goalRewardMultiplier(): Double = Perks.grantMultiplier[perkLevel(Perks.GRANTS)]
 
     // ---------------------------------------------------------------- achievements
 

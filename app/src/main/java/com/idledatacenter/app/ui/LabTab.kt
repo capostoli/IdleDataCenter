@@ -166,7 +166,7 @@ private fun GeneratorCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    if (generator.automated) Tag("AUTO", Palette.Teal)
+                    if (owned && generator.automated) Tag("AUTO", Palette.Teal)
                 }
                 Spacer(Modifier.height(6.dp))
 

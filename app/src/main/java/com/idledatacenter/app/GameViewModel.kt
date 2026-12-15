@@ -25,6 +25,7 @@ import com.idledatacenter.app.game.Generators
 import com.idledatacenter.app.game.GoalBook
 import com.idledatacenter.app.game.GoalKind
 import com.idledatacenter.app.game.News
+import com.idledatacenter.app.game.Perks
 import com.idledatacenter.app.game.Story
 import com.idledatacenter.app.game.UpgradeDef
 import com.idledatacenter.app.game.Upgrades
@@ -37,6 +38,7 @@ import com.idledatacenter.app.ui.GoalUi
 import com.idledatacenter.app.ui.LabBonusUi
 import com.idledatacenter.app.ui.ManagerUi
 import com.idledatacenter.app.ui.OfflineReport
+import com.idledatacenter.app.ui.PerkUi
 import com.idledatacenter.app.ui.Popup
 import com.idledatacenter.app.ui.PrestigeUi
 import com.idledatacenter.app.ui.SettingsUi
@@ -126,9 +128,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 val earned = engine.simulateOffline(away)
                 if (away >= OFFLINE_REPORT_SECONDS && earned > 0.0) {
                     offlineReport = OfflineReport(
-                        awayLabel = Fmt.duration(min(away, Balance.MAX_OFFLINE_SECONDS)),
+                        awayLabel = Fmt.duration(min(away, engine.maxOfflineSeconds())),
                         earnedLabel = Fmt.number(earned, state.scientific),
-                        capped = away > Balance.MAX_OFFLINE_SECONDS,
+                        capped = away > engine.maxOfflineSeconds(),
                     )
                 }
             }
@@ -190,6 +192,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------------------------------------------------------------- player actions
+
+    /** The tab on screen, by name; tips about it are not shown as banners. */
+    private var visibleTab: String? = null
+
+    fun onTabShown(name: String) {
+        visibleTab = name
+    }
 
     fun tapGenerator(index: Int) {
         if (engine.startRun(index)) {
@@ -266,6 +275,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         buzz(Haptic.MILESTONE)
         checkAchievements()
         refresh()
+    }
+
+    fun buyPerk(id: String) {
+        if (engine.buyPerk(id)) {
+            play(Sfx.UPGRADE)
+            buzz(Haptic.MILESTONE)
+            persist()
+            refresh()
+        }
     }
 
     fun collectEvent() {
@@ -443,24 +461,27 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun checkTips() {
         val gens = state.generators
-        fun tip(id: String, icon: String, title: String, detail: String) {
-            if (state.tipsShown.add(id)) showBanner(icon, title, detail, BannerTone.TIP, TIP_SECONDS)
+        fun tip(id: String, icon: String, title: String, detail: String, tab: String? = null) {
+            if (!state.tipsShown.add(id)) return
+            // Already looking at the tab the tip points to: a banner would only cover it.
+            if (tab != null && tab == visibleTab) return
+            showBanner(icon, title, detail, BannerTone.TIP, TIP_SECONDS)
         }
         if (gens[0].owned >= BUY_MODE_SHOWN_AT && state.prestiges == 0) {
             tip("buy_mode", "🛒", "Buy in bulk", "Tap BUY ×1 in the top corner to switch to ×10, ×100 or MAX.")
         }
-        if (gens.indices.any { gens[it].owned > 0 && !gens[it].automated && engine.canAfford(Generators.all[it].managerCost * engine.managerCostMultiplier()) }) {
-            tip("team", "👥", "You can hire help", "Open Team: a team member runs one kind of compute for you, even while the game is closed.")
+        if (gens.indices.any { gens[it].owned > 0 && !gens[it].automated && engine.canAfford(engine.managerCost(it)) }) {
+            tip("team", "👥", "You can hire help", "Open Team: a team member runs one kind of compute for you, even while the game is closed.", "TEAM")
         }
         if (Upgrades.all.any { def ->
                 def.id !in state.upgrades && engine.canAfford(def.cost) &&
                     (def.generator == UpgradeDef.ALL || gens[def.generator].owned > 0)
             }
         ) {
-            tip("research", "💡", "Research is ready", "Open Research for one-off breakthroughs that triple a kind of compute's output.")
+            tip("research", "💡", "Research is ready", "Open Research for one-off breakthroughs that triple a kind of compute's output.", "RESEARCH")
         }
         if (engine.shipMultiplier() >= RECOMMENDED_SHIP_MULTIPLIER) {
-            tip("ship", "🚀", "Time to ship?", "Shipping your model now would double all output in your next lab. See Release.")
+            tip("ship", "🚀", "Time to ship?", "Shipping your model now would double all output in your next lab. See Release.", "RELEASE")
         }
     }
 
@@ -518,7 +539,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 milestoneLabel = if (to == null) "max speed" else "speed ×2 at $to",
             )
 
-            val affordable = owned && !gen.automated && engine.canAfford(def.managerCost)
+            val affordable = owned && !gen.automated && engine.canAfford(engine.managerCost(i))
             if (affordable) teamBadge = true
             managerRows += ManagerUi(
                 index = i,
@@ -527,7 +548,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 icon = def.icon,
                 effect = if (owned) "Runs your ${def.name}s on autopilot"
                 else "Build a ${def.name} first",
-                costLabel = num(def.managerCost),
+                costLabel = num(engine.managerCost(i)),
                 affordable = affordable,
                 hired = gen.automated,
             )
@@ -575,6 +596,25 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val achievementRows = Achievements.all.map {
             val unlocked = it.id in state.achievements
             AchievementUi(it.id, it.name, it.description, unlocked, if (unlocked) 1f else it.progress(state))
+        }
+
+        val spendable = engine.availableCitations()
+        var perkBadge = false
+        val perkRows = Perks.all.map { def ->
+            val level = engine.perkLevel(def.id)
+            val cost = engine.perkCost(def.id)
+            val affordable = cost != null && spendable >= cost
+            if (affordable) perkBadge = true
+            PerkUi(
+                id = def.id,
+                icon = def.icon,
+                name = def.name,
+                levelLabel = if (level == 0) "Not owned" else "Level $level of ${def.maxLevel}",
+                current = if (level == 0) null else def.effects[level - 1],
+                next = def.effects.getOrNull(level),
+                costLabel = cost?.let { num(it) },
+                affordable = affordable,
+            )
         }
 
         val goalRows = state.goals.mapIndexed { slot, goal ->
@@ -651,6 +691,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             upgradesTotal = Upgrades.all.size,
             managers = managerRows,
             prestige = prestige,
+            perks = perkRows,
+            spendableLabel = num(spendable),
             achievements = achievementRows,
             achievementsUnlocked = state.achievements.size,
             achievementBonusLabel = Fmt.percent(state.achievements.size * Balance.ACHIEVEMENT_BONUS),
@@ -661,7 +703,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             eventFraction = (state.eventRemaining / Balance.EVENT_VISIBLE_SECONDS).toFloat().coerceIn(0f, 1f),
             researchBadge = researchBadge,
             teamBadge = teamBadge,
-            releaseBadge = shipMultiplier >= RECOMMENDED_SHIP_MULTIPLIER,
+            releaseBadge = shipMultiplier >= RECOMMENDED_SHIP_MULTIPLIER || perkBadge,
         )
     }
 

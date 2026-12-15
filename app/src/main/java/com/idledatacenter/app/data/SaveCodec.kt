@@ -6,6 +6,7 @@ import com.idledatacenter.app.game.BuyMode
 import com.idledatacenter.app.game.GameState
 import com.idledatacenter.app.game.Goal
 import com.idledatacenter.app.game.GoalKind
+import com.idledatacenter.app.game.Perks
 import com.idledatacenter.app.game.Upgrades
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,6 +23,8 @@ object SaveCodec {
         root.put("lifetimeEarnings", finite(state.lifetimeEarnings))
         root.put("citations", finite(state.citations))
         root.put("citationsClaimed", finite(state.citationsClaimed))
+        root.put("citationsSpent", finite(state.citationsSpent))
+        root.put("perks", JSONObject().also { obj -> state.perks.forEach { (id, level) -> obj.put(id, level) } })
 
         val gens = JSONArray()
         for (gen in state.generators) {
@@ -80,6 +83,13 @@ object SaveCodec {
         state.lifetimeEarnings = root.optDouble("lifetimeEarnings", 0.0).sane()
         state.citations = root.optDouble("citations", 0.0).sane()
         state.citationsClaimed = root.optDouble("citationsClaimed", 0.0).sane()
+        state.citationsSpent = root.optDouble("citationsSpent", 0.0).sane()
+        root.optJSONObject("perks")?.let { obj ->
+            for (def in Perks.all) {
+                val level = obj.optInt(def.id, 0).coerceIn(0, def.maxLevel)
+                if (level > 0) state.perks[def.id] = level
+            }
+        }
 
         val gens = root.optJSONArray("generators")
         if (gens != null) {

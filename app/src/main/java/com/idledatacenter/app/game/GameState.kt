@@ -33,6 +33,10 @@ class GameState {
     var lifetimeEarnings = 0.0
     var citations = 0.0
     var citationsClaimed = 0.0
+    /** Citations spent on perks. Spending does not reduce the bonus from [citations]. */
+    var citationsSpent = 0.0
+    /** Perk id to level owned. */
+    val perks: MutableMap<String, Int> = LinkedHashMap()
 
     val generators: List<GeneratorState> = List(Generators.size) { GeneratorState() }
     val upgrades: MutableSet<String> = LinkedHashSet()

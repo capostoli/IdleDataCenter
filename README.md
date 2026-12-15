@@ -24,7 +24,7 @@ Built with Kotlin and Jetpack Compose. No ads, no network access, no permissions
 - **Catch viral moments.** Every couple of minutes a bonus pops up for a few seconds. Tap it for a
   Hype Cycle (×7 parameters), an Overclock (×3 speed) or a Compute Grant (instant parameters).
 - **Ship the model.** Reset the lab in exchange for citations. Each citation is a permanent +2% to
-  all output, so every new lab grows faster than the last. Citations grow with the cube root of
+  all output, so every new lab grows faster than the last. Citations grow with the fourth root of
   everything you have ever trained, and the Release tab tells you when shipping would at least
   double your output (about 30 minutes into a first lab).
 - **Chase goals.** Three at a time at the top of the Lab, each paying a reward when you claim it.

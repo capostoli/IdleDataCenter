@@ -307,19 +307,19 @@ class GameEngineTest {
     @Test
     fun `no citations are available early on`() {
         val engine = newEngine()
-        engine.state.lifetimeEarnings = 1e4
+        engine.state.lifetimeEarnings = 1e3
         assertEquals(0.0, engine.pendingCitations(), 0.0)
         assertEquals(0.0, engine.prestige(), 0.0)
         assertEquals(0, engine.state.prestiges)
     }
 
     @Test
-    fun `citations grow with the cube root of lifetime parameters`() {
+    fun `citations grow with the fourth root of lifetime parameters`() {
         val engine = newEngine()
-        // 2.4 * (1e12 / 1e6) ^ (1/3) = 2.4 * 100
-        assertEquals(240.0, engine.citationsForLifetime(1e12), 0.0)
-        // Eight times the parameters doubles the citations.
-        assertEquals(480.0, engine.citationsForLifetime(8e12), 0.0)
+        // 5.1 * (1e10 / 1e6) ^ (1/4) = 5.1 * 10
+        assertEquals(51.0, engine.citationsForLifetime(1e10), 0.0)
+        // Sixteen times the parameters doubles the citations.
+        assertEquals(102.0, engine.citationsForLifetime(1.6e11), 0.0)
         for (c in listOf(1.0, 7.0, 50.0, 240.0, 12345.0)) {
             val at = engine.lifetimeForCitations(c)
             assertEquals("exactly enough for $c", c, engine.citationsForLifetime(at), 0.0)
@@ -331,20 +331,20 @@ class GameEngineTest {
     fun `shipping a model banks citations and resets the lab`() {
         val engine = newEngine()
         val state = engine.state
-        state.lifetimeEarnings = 1e12
-        state.runEarnings = 1e12
-        state.params = 5e11
+        state.lifetimeEarnings = 1e10
+        state.runEarnings = 1e10
+        state.params = 5e9
         state.generators[0].owned = 300
         state.generators[4].owned = 20
         state.generators[4].automated = true
         state.upgrades.add(Upgrades.all.first().id)
         state.achievements.add("first_run")
 
-        assertEquals(240.0, engine.pendingCitations(), 0.0)
-        assertEquals(1.0 + 240 * Balance.CITATION_BONUS, engine.shipMultiplier(), 1e-9)
-        assertEquals(240.0, engine.prestige(), 0.0)
+        assertEquals(51.0, engine.pendingCitations(), 0.0)
+        assertEquals(1.0 + 51 * Balance.CITATION_BONUS, engine.shipMultiplier(), 1e-9)
+        assertEquals(51.0, engine.prestige(), 0.0)
 
-        assertEquals(240.0, state.citations, 0.0)
+        assertEquals(51.0, state.citations, 0.0)
         assertEquals(1, state.prestiges)
         assertEquals(0.0, state.params, 0.0)
         assertEquals(0.0, state.runEarnings, 0.0)
@@ -352,10 +352,10 @@ class GameEngineTest {
         assertEquals(0, state.generators[4].owned)
         assertFalse(state.generators[4].automated)
         assertTrue(state.upgrades.isEmpty())
-        assertEquals("lifetime total survives", 1e12, state.lifetimeEarnings, 0.0)
+        assertEquals("lifetime total survives", 1e10, state.lifetimeEarnings, 0.0)
         assertTrue("achievements survive", "first_run" in state.achievements)
 
-        assertEquals(1.0 + 240 * Balance.CITATION_BONUS, engine.citationMultiplier(), 1e-9)
+        assertEquals(1.0 + 51 * Balance.CITATION_BONUS, engine.citationMultiplier(), 1e-9)
         assertEquals("nothing left to claim", 0.0, engine.pendingCitations(), 0.0)
         assertEquals("shipping again gains nothing", 1.0, engine.shipMultiplier(), 1e-9)
     }
@@ -363,12 +363,12 @@ class GameEngineTest {
     @Test
     fun `only newly earned citations are claimable on the next release`() {
         val engine = newEngine()
-        engine.state.lifetimeEarnings = 1e12
+        engine.state.lifetimeEarnings = 1e10
         engine.prestige()
-        engine.state.lifetimeEarnings = 8e12
-        assertEquals(240.0, engine.pendingCitations(), 0.0)
-        // 240 more on top of 240 owned: (1 + 9.6) / (1 + 4.8)
-        assertEquals(10.6 / 5.8, engine.shipMultiplier(), 1e-9)
+        engine.state.lifetimeEarnings = 1.6e11
+        assertEquals(51.0, engine.pendingCitations(), 0.0)
+        // 51 more on top of 51 owned: (1 + 2.04) / (1 + 1.02)
+        assertEquals(3.04 / 2.02, engine.shipMultiplier(), 1e-9)
         assertTrue(engine.lifetimeForNextCitation() > engine.state.lifetimeEarnings)
         assertTrue(engine.lifetimeForCurrentCitation() <= engine.state.lifetimeEarnings)
     }

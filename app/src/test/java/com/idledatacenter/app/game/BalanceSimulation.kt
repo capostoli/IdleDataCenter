@@ -69,6 +69,9 @@ class BalanceSimulation(
 
     private var tapCredit = 0.0
 
+    /** Whether this player spends citations on perks after shipping. */
+    var buyPerks = true
+
     /** Whether this player claims goals. */
     var claimGoals = true
 
@@ -178,6 +181,17 @@ class BalanceSimulation(
         seen.clear()
         log += "${Fmt.duration(time).padStart(8)}  SHIPPED for ${gained.toInt()} citations " +
             "(total ${state.citations.toInt()})"
+        if (buyPerks) {
+            // Cheapest first, which is roughly what a player does with a new currency.
+            while (true) {
+                val next = Perks.all
+                    .mapNotNull { def -> engine.perkCost(def.id)?.let { def to it } }
+                    .filter { it.second <= engine.availableCitations() }
+                    .minByOrNull { it.second } ?: break
+                engine.buyPerk(next.first.id)
+                log += "          perk: ${next.first.name} ${engine.perkLevel(next.first.id)}"
+            }
+        }
         time = 0.0
         return gained
     }

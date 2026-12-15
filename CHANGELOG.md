@@ -9,7 +9,7 @@ emulator before it was committed.
    a moment to re-tap each bar) and prints a pacing timeline, so balance changes are measured
    rather than guessed.
 2. **Prestige curve.** Citations now grow with the cube root of lifetime parameters instead of the
-   square root of a much larger number. Shipping first becomes worth doubling your output after
+   square root of a much larger number (later made a fourth root; see 25). Shipping first becomes worth doubling your output after
    about 30 minutes instead of about 2 hours, and later runs stay 15 to 30 minutes long instead of
    collapsing to a few minutes each.
 3. **"Build" in ×10 or ×100 mode** silently bought 10 or 100 units. The button now says
@@ -70,3 +70,22 @@ emulator before it was committed.
 23. **Achievement progress.** Locked achievements show a progress bar (log scale for parameter
     totals). Two new achievements for completing goals.
 24. **Banners that fit.** Tips and story lines stay up longer and wrap to three lines.
+
+## Round 4: perks
+
+25. **Lab perks.** Citations can now be spent on seven permanent perks in the Release tab: Peer
+    Review (all output ×2 per level, ten levels), Head Start (begin each lab with 10 laptops, then
+    workstations, then racks), Alumni Network (cheaper team), Grant Writer (bigger goal rewards),
+    Press Office (more frequent, longer viral moments), Night Shift (up to 48 hours of offline
+    progress) and Retention Bonus (the team stays hired when you ship). Spending citations never
+    lowers their +2% output bonus, so a perk is always a gain.
+26. **Rebalanced for perks.** With perks, the simulator showed later labs collapsing to 3 minutes
+    and goal rewards snowballing. Goals now pay on what the lab really earns, Grant Writer is
+    gentler, and citations follow a fourth root (doubling them takes 16× the parameters, not 8×).
+    Simulated labs now take about 27, 36, 17, 14 and 8 minutes to reach a ×2 ship.
+27. **Early-ship warning.** Shipping before it would double your output now says so in the
+    confirmation, in plain numbers.
+28. **Tips stay out of the way.** A tip that points at a tab is not shown while you are already
+    on it (the "time to ship" tip used to cover the Ship button). The header's income row has a
+    fixed height, so the citation pill appearing after your first ship no longer nudges the
+    screen.

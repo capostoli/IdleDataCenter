@@ -230,12 +230,12 @@ object Balance {
     const val ACHIEVEMENT_BONUS = 0.01
     /**
      * Citations earned in total = CITATION_SCALE * (lifetime parameters / CITATION_BASE) ^ CITATION_POWER.
-     * A cube root means doubling your citations takes eight times the parameters, which keeps
-     * each new model from being much quicker to ship than the last.
+     * A fourth root means doubling your citations takes sixteen times the parameters, which keeps
+     * later labs from collapsing into a few minutes each once perks stack up (see BalanceTest).
      */
-    const val CITATION_SCALE = 2.4
+    const val CITATION_SCALE = 5.1
     const val CITATION_BASE = 1e6
-    const val CITATION_POWER = 1.0 / 3.0
+    const val CITATION_POWER = 1.0 / 4.0
 
     const val MAX_OFFLINE_SECONDS = 24.0 * 3600.0
 
@@ -251,4 +251,6 @@ object Balance {
     const val GOAL_SLOTS = 3
     /** The smallest reward a goal pays, so early goals still feel worth claiming. */
     const val GOAL_REWARD_MINIMUM = 50.0
+    /** Before automation, goals pay on this share of what tapping everything nonstop would earn. */
+    const val GOAL_POTENTIAL_SHARE = 0.3
 }

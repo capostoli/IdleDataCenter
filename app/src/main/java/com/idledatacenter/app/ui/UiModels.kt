@@ -68,6 +68,22 @@ data class PrestigeUi(
     val recommended: Boolean,
 )
 
+/** A permanent perk in the Release tab, bought with citations. */
+@Immutable
+data class PerkUi(
+    val id: String,
+    val icon: String,
+    val name: String,
+    /** "Level 1 of 3" or "Not owned". */
+    val levelLabel: String,
+    /** What the levels owned so far do, or null if none are owned. */
+    val current: String?,
+    /** What the next level adds, or null once maxed. */
+    val next: String?,
+    val costLabel: String?,
+    val affordable: Boolean,
+)
+
 /** Progress toward owning N of every kind of compute, which doubles all output. */
 @Immutable
 data class LabBonusUi(
@@ -138,6 +154,9 @@ data class UiState(
     val upgradesTotal: Int,
     val managers: List<ManagerUi>,
     val prestige: PrestigeUi,
+    val perks: List<PerkUi>,
+    /** Citations not yet spent on perks. */
+    val spendableLabel: String,
     val achievements: List<AchievementUi>,
     val achievementsUnlocked: Int,
     val achievementBonusLabel: String,

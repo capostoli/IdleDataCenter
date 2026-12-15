@@ -114,6 +114,8 @@ fun GameScreen(viewModel: GameViewModel) {
         }
     }
 
+    LaunchedEffect(tab) { viewModel.onTabShown(tab.name) }
+
     // The game loop: one engine step per display frame.
     LaunchedEffect(viewModel) {
         var last = 0L
@@ -166,7 +168,7 @@ fun GameScreen(viewModel: GameViewModel) {
                         )
                         Tab.RESEARCH -> ResearchTab(ui, onBuy = viewModel::buyUpgrade)
                         Tab.TEAM -> TeamTab(ui, onHire = viewModel::hireManager)
-                        Tab.RELEASE -> ReleaseTab(ui, onShip = viewModel::shipModel)
+                        Tab.RELEASE -> ReleaseTab(ui, onShip = viewModel::shipModel, onBuyPerk = viewModel::buyPerk)
                         Tab.MORE -> MoreTab(
                             ui = ui,
                             isDebuggable = viewModel.isDebuggable,
@@ -272,7 +274,8 @@ private fun Header(ui: UiState, headline: String, showBuyMode: Boolean, onCycleB
             color = Palette.Teal,
             fontSize = 40.sp,
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // Fixed height, so the boost and citation pills appearing never nudge the screen down.
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(30.dp)) {
             Text(
                 text = ui.incomeLabel ?: "Tap your compute to start training",
                 color = if (ui.incomeLabel != null) Palette.Text else Palette.TextDim,

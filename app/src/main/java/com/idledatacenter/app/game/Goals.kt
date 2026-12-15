@@ -63,7 +63,10 @@ class GoalBook(private val engine: GameEngine, private val random: Random) {
             GoalKind.VIRAL -> 30.0
             GoalKind.TAPS -> 15.0
         }
-        return max(engine.potentialPerSecond() * seconds, Balance.GOAL_REWARD_MINIMUM)
+        // Paid on what the lab really earns: its automated income, or a share of what everything
+        // would make if tapped nonstop. Paying on the full potential let rewards snowball.
+        val pace = max(engine.incomePerSecond(), engine.potentialPerSecond() * Balance.GOAL_POTENTIAL_SHARE)
+        return max(pace * seconds, Balance.GOAL_REWARD_MINIMUM) * engine.goalRewardMultiplier()
     }
 
     /** Fills empty goal slots. A brand-new lab gets a fixed set that teaches the basics. */

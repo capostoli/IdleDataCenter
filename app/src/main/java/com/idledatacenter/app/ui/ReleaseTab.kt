@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,7 +31,7 @@ import com.idledatacenter.app.ui.theme.tabular
 
 /** Prestige: ship the model, bank citations, start a new lab. */
 @Composable
-fun ReleaseTab(ui: UiState, onShip: () -> Unit) {
+fun ReleaseTab(ui: UiState, onShip: () -> Unit, onBuyPerk: (String) -> Unit) {
     val prestige = ui.prestige
     var confirming by remember { mutableStateOf(false) }
 
@@ -127,12 +129,24 @@ fun ReleaseTab(ui: UiState, onShip: () -> Unit) {
         item(key = "note") {
             Text(
                 text = "Shipping resets your parameters, compute, team and research. " +
-                    "Citations, achievements and stats are kept.",
+                    "Citations, perks, achievements and stats are kept.",
                 color = Palette.TextDim,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
+        }
+
+        item(key = "perks-title") {
+            Spacer(Modifier.height(10.dp))
+            SectionTitle(
+                title = "Lab perks",
+                subtitle = "Spend citations on permanent perks. Spending never lowers your citation " +
+                    "bonus. ${ui.spendableLabel} to spend.",
+            )
+        }
+        items(ui.perks, key = { "perk-" + it.id }) { perk ->
+            PerkRow(perk, onBuy = { onBuyPerk(perk.id) })
         }
     }
 
@@ -144,10 +158,22 @@ fun ReleaseTab(ui: UiState, onShip: () -> Unit) {
             textContentColor = Palette.Text,
             title = { Text("Ship the model?") },
             text = {
-                Text(
-                    "You will gain ${prestige.pendingLabel} citations (bonus becomes ${prestige.bonusAfterLabel}, " +
-                        "${prestige.multiplierLabel} output) and your lab starts over with a single laptop.",
-                )
+                Column {
+                    Text(
+                        "You will gain ${prestige.pendingLabel} citations (bonus becomes ${prestige.bonusAfterLabel}, " +
+                            "${prestige.multiplierLabel} output) and your lab starts over.",
+                    )
+                    if (!prestige.recommended) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Your next lab would only be ${prestige.multiplierLabel} as productive. " +
+                                "Most labs keep training until shipping at least doubles their output.",
+                            color = Palette.Amber,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -159,6 +185,55 @@ fun ReleaseTab(ui: UiState, onShip: () -> Unit) {
                 TextButton(onClick = { confirming = false }) { Text("Keep training", color = Palette.TextDim) }
             },
         )
+    }
+}
+
+@Composable
+private fun PerkRow(perk: PerkUi, onBuy: () -> Unit) {
+    val owned = perk.current != null
+    Panel(borderColor = if (owned) Palette.Violet.copy(alpha = 0.4f) else Palette.Outline) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(perk.icon, size = 40.dp, dimmed = !owned && !perk.affordable)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = perk.name,
+                        color = Palette.Text,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(perk.levelLabel, color = Palette.TextDim, fontSize = 11.sp)
+                }
+                if (perk.current != null) {
+                    Text(perk.current, color = Palette.Violet, fontSize = 13.sp, lineHeight = 17.sp)
+                }
+                if (perk.next != null) {
+                    Text(
+                        text = if (owned) "Next: ${perk.next}" else perk.next,
+                        color = Palette.TextDim,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+            }
+        }
+        if (perk.costLabel != null) {
+            Spacer(Modifier.height(8.dp))
+            ActionButton(
+                title = if (owned) "Upgrade" else "Unlock",
+                detail = "📜 ${perk.costLabel}",
+                enabled = perk.affordable,
+                accent = Palette.Violet,
+                onClick = onBuy,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
