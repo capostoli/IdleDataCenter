@@ -17,6 +17,7 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -38,6 +39,8 @@ import com.idledatacenter.app.ui.theme.tabular
 fun GeneratorDetailSheet(detail: GeneratorDetailUi, onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        // Straight to full height: there is no half-open state, so one Back always closes it.
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Palette.SurfaceHigh,
         dragHandle = { BottomSheetDefaults.DragHandle(color = Palette.Outline) },
     ) {

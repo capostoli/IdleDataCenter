@@ -65,7 +65,7 @@ class GoalBook(private val engine: GameEngine, private val random: Random) {
         }
         // Paid on what the lab really earns: its automated income, or a share of what everything
         // would make if tapped nonstop. Paying on the full potential let rewards snowball.
-        val pace = max(engine.incomePerSecond(), engine.potentialPerSecond() * Balance.GOAL_POTENTIAL_SHARE)
+        val pace = max(engine.incomePerSecond(withRush = false), engine.potentialPerSecond(withRush = false) * Balance.GOAL_POTENTIAL_SHARE)
         return max(pace * seconds, Balance.GOAL_REWARD_MINIMUM) * engine.goalRewardMultiplier()
     }
 
@@ -165,7 +165,7 @@ class GoalBook(private val engine: GameEngine, private val random: Random) {
             val have = state.upgrades.size.toDouble()
             offer(Goal(GoalKind.RESEARCH, -1, have, have + minOf(2, researchLeft)), 2)
         }
-        val pace = max(engine.potentialPerSecond(), 1.0)
+        val pace = max(engine.potentialPerSecond(withRush = false), 1.0)
         offer(Goal(GoalKind.EARN, -1, state.runEarnings, state.runEarnings + niceCeil(max(pace * 180.0, 200.0))), 2)
         offer(Goal(GoalKind.VIRAL, -1, state.eventsCaught.toDouble(), state.eventsCaught + 1.0), 1)
         offer(Goal(GoalKind.TAPS, -1, state.taps.toDouble(), state.taps + 30.0), 1)

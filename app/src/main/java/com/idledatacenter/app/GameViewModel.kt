@@ -119,9 +119,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     /** What the header last showed as income, which is what the chart samples. */
     private var lastIncome = 0.0
 
-    /** The journal as the UI shows it, newest first; rebuilt only when an entry is added. */
+    /**
+     * The journal as the UI shows it, newest first; rebuilt only when an entry is added. Keyed on
+     * the newest entry as well as the count: once the journal is full, the count stops changing.
+     */
     private var journalCache: List<JournalUi> = emptyList()
     private var journalCacheSize = -1
+    private var journalCacheNewest: JournalEntry? = null
 
     /** The kind of compute whose details sheet is open, or null. */
     private var detailIndex: Int? = null
@@ -146,6 +150,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissCelebration() {
         celebration = null
     }
+
+    /** Animations are switched off for the whole phone; the screen reports this. */
+    var systemReduceMotion = false
+
+    /** Calm mode: the setting, or the phone's own. No full-screen scenes, short sounds. */
+    private val motionReduced get() = state.reduceMotion || systemReduceMotion
 
     /** Today's daily grant, while it waits to be collected. */
     var daily: DailyUi? by mutableStateOf(null)
@@ -487,11 +497,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 (if (record) ", the quickest yet." else ".") +
                 " The next lab starts at ${multiplierLabel(multiplier)} output.",
         )
-        if (!state.reduceMotion) {
+        if (!motionReduced) {
             celebration = Celebration.Launch(System.nanoTime(), num(gained), multiplierLabel(multiplier))
         }
         // The lift-off goes with the launch scene; without it, the shorter fanfare.
-        play(if (state.reduceMotion) Sfx.PRESTIGE else Sfx.LAUNCH)
+        play(if (motionReduced) Sfx.PRESTIGE else Sfx.LAUNCH)
         buzz(Haptic.SHIP)
         popups.forEach { it.value = emptyList() }
         showBanner(
@@ -552,7 +562,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             "+$gained insight${if (gained == 1) "" else "s"}. Back to one laptop, with every citation worth more.",
         )
         ending = null
-        if (!state.reduceMotion) {
+        if (!motionReduced) {
             celebration = Celebration.Warp(
                 System.nanoTime(),
                 "Paradigm ${roman(state.paradigms + 1)}",
@@ -560,7 +570,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         popups.forEach { it.value = emptyList() }
-        play(if (state.reduceMotion) Sfx.PRESTIGE else Sfx.WARP)
+        play(if (motionReduced) Sfx.PRESTIGE else Sfx.WARP)
         buzz(Haptic.SHIP)
         showBanner(
             "🌌",
@@ -769,7 +779,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Offers the daily grant once the opening is over and nothing else is on screen. */
     private fun checkDaily() {
-        if (daily != null || offlineReport != null || ending != null) return
+        if (daily != null || offlineReport != null || ending != null || celebration != null) return
         if (state.lifetimeEarnings < DAILY_AFTER_EARNED && state.prestiges == 0) return
         val offer = Daily.offer(engine, today()) ?: return
         daily = DailyUi(offer.day, num(offer.parameters), offer.hype)
@@ -856,7 +866,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun journalUi(): List<JournalUi> {
-        if (journalCacheSize == state.journal.size) return journalCache
+        if (journalCacheSize == state.journal.size && journalCacheNewest === state.journal.lastOrNull()) return journalCache
         val format = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
         journalCache = state.journal.mapIndexed { i, entry ->
             JournalUi(
@@ -875,6 +885,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             )
         }.asReversed().toList()
         journalCacheSize = state.journal.size
+        journalCacheNewest = state.journal.lastOrNull()
         return journalCache
     }
 
@@ -987,7 +998,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 },
                 timeLabel = when {
                     !owned || continuous -> ""
-                    gen.running -> Fmt.duration(cycle * (1.0 - gen.progress))
+                    // Never "0.0s": a run about to finish still reads as a moment away.
+                    gen.running -> Fmt.duration(max(cycle * (1.0 - gen.progress), 0.1))
                     else -> Fmt.duration(cycle)
                 },
                 buyCount = count,

@@ -533,7 +533,10 @@ private fun GoalRow(goal: GoalUi, onClaim: (Int) -> Unit, onSwap: (Int) -> Unit)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         // Fixed height: a Claim button appearing must not push the compute cards under the finger.
-        modifier = Modifier.height(42.dp),
+        // Read as one line: what to do, how far along, and the reward; the buttons stay separate.
+        modifier = Modifier
+            .height(42.dp)
+            .semantics(mergeDescendants = true) {},
     ) {
         if (goal.art != null) {
             ArtImage(goal.art, 26.dp, modifier = Modifier.padding(end = 6.dp))
@@ -595,7 +598,6 @@ private fun GoalRow(goal: GoalUi, onClaim: (Int) -> Unit, onSwap: (Int) -> Unit)
     }
 }
 
-/** Owning N of every kind of compute doubles all output; this shows how close the lab is. */
 /** The last thing to build: finishing it ends this paradigm. */
 @Composable
 private fun FinalProjectCard(project: FinalProjectUi, onTrain: () -> Unit, onShift: () -> Unit) {
@@ -649,6 +651,7 @@ private fun FinalProjectCard(project: FinalProjectUi, onTrain: () -> Unit, onShi
     }
 }
 
+/** Owning N of every kind of compute doubles all output; this shows how close the lab is. */
 @Composable
 private fun LabBonusCard(bonus: LabBonusUi) {
     Panel(borderColor = Palette.Violet.copy(alpha = 0.35f)) {

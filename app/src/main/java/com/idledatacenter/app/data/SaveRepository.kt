@@ -1,6 +1,7 @@
 package com.idledatacenter.app.data
 
 import android.content.Context
+import androidx.core.content.edit
 import com.idledatacenter.app.game.GameState
 
 /**
@@ -17,10 +18,10 @@ class SaveRepository(context: Context) {
 
     fun save(state: GameState) {
         val previous = prefs.getString(KEY_STATE, null)
-        prefs.edit().apply {
+        prefs.edit {
             if (previous != null && SaveCodec.decode(previous) != null) putString(KEY_BACKUP, previous)
             putString(KEY_STATE, SaveCodec.encode(state))
-        }.apply()
+        }
     }
 
     private companion object {

@@ -53,6 +53,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ripple
@@ -94,6 +96,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -134,7 +139,10 @@ fun GameScreen(viewModel: GameViewModel) {
         viewModel.haptics.collect { kind ->
             view.performHapticFeedback(
                 when (kind) {
-                    Haptic.MILESTONE -> HapticFeedbackConstants.CONFIRM
+                    // CONFIRM arrived in Android 11; older phones would get nothing at all.
+                    Haptic.MILESTONE ->
+                        if (android.os.Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
+                        else HapticFeedbackConstants.LONG_PRESS
                     Haptic.SHIP -> HapticFeedbackConstants.LONG_PRESS
                 },
             )
@@ -152,6 +160,7 @@ fun GameScreen(viewModel: GameViewModel) {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
     val reduceMotion = ui.settings.reduceMotion || systemReduced
+    viewModel.systemReduceMotion = systemReduced
     val fx = remember { Fx() }
     fx.enabled = !reduceMotion
     LaunchedEffect(viewModel) { viewModel.fxEvents.collect(fx::play) }
@@ -224,6 +233,11 @@ fun GameScreen(viewModel: GameViewModel) {
                             }
                         },
                         label = "tab",
+                        // Phones use the full width; tablets get a centred column, not stretched cards.
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .widthIn(max = MaxContentWidth)
+                            .fillMaxSize(),
                     ) { shown ->
                     tabStates.SaveableStateProvider(shown) {
                         when (shown) {
@@ -271,6 +285,7 @@ fun GameScreen(viewModel: GameViewModel) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
+                            .widthIn(max = MaxContentWidth)
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.End,
@@ -556,6 +571,9 @@ private fun DailyDialog(daily: DailyUi, onCollect: () -> Unit) {
 
 // ------------------------------------------------------------------------ header
 
+/** Widest the lists and header get; past this, cards would stretch into long thin strips. */
+private val MaxContentWidth = 640.dp
+
 /** Header glow for each era, garage to stellar. */
 private val EraTints = listOf(
     Color(0xFF14203F),
@@ -574,6 +592,10 @@ private fun Header(ui: UiState, headline: String, showBuyMode: Boolean, onCycleB
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(eraTint, Palette.Background)))
             .statusBarsPadding()
+            // On a tablet the glow spans the screen; the readout stays a readable width, centred.
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = MaxContentWidth)
+            .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -762,6 +784,8 @@ private fun BottomBar(
             NavigationBarItem(
                 selected = tab == selected,
                 onClick = hapticClick { onSelect(tab) },
+                // The amber dot, for screen readers.
+                modifier = Modifier.semantics { if (badge) stateDescription = "Something new" },
                 icon = {
                     // The icon hops when its tab is picked.
                     val hop = remember { Animatable(1f) }
@@ -971,6 +995,8 @@ private fun BannerHost(banner: Banner?, onDismiss: () -> Unit, modifier: Modifie
                     .border(1.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
                     // Banners float over the end of the list, so let a tap clear them early.
                     .clickable(onClickLabel = "Dismiss", onClick = onDismiss)
+                    // Read out as they arrive, without interrupting.
+                    .semantics { liveRegion = LiveRegionMode.Polite }
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1042,10 +1068,13 @@ private fun RollingCounter(
         lineHeight = fontSize * 1.15f,
         maxLines = 1,
         style = MaterialTheme.typography.displaySmall.tabular(),
-        modifier = modifier.graphicsLayer {
-            scaleX = swell.value
-            scaleY = swell.value
-            transformOrigin = TransformOrigin(0f, 0.5f)
-        },
+        modifier = modifier
+            // Read the real total, not a frame of the roll.
+            .semantics { contentDescription = "${Fmt.number(value, scientific)} parameters" }
+            .graphicsLayer {
+                scaleX = swell.value
+                scaleY = swell.value
+                transformOrigin = TransformOrigin(0f, 0.5f)
+            },
     )
 }

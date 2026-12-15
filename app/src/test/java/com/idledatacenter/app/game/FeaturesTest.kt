@@ -151,4 +151,21 @@ class FeaturesTest {
         engine.prestige()
         assertEquals(0.0, s.generators[0].rush, 0.0)
     }
+
+    @Test
+    fun `rushing before a claim does not raise the reward`() {
+        val engine = newEngine()
+        val s = engine.state
+        for (g in 0..2) { s.generators[g].owned = 30; s.generators[g].automated = true }
+        val goal = s.goals.first()
+        val reward = engine.goals.reward(goal)
+        val daily = Daily.offer(engine, today = 10)!!.parameters
+        val income = engine.incomePerSecond(withRush = false)
+        repeat(6) { for (g in 0..2) engine.rush(g) }
+        assertTrue("rush really is on", engine.incomePerSecond() > income * 1.9)
+        assertEquals(reward, engine.goals.reward(goal), reward * 1e-9)
+        assertEquals(daily, Daily.offer(engine, today = 10)!!.parameters, daily * 1e-9)
+        engine.tick(0.05)
+        assertTrue("best income is not pumped", s.bestIncome <= income * 1.0001)
+    }
 }

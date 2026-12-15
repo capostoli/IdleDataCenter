@@ -86,9 +86,10 @@ private fun rememberTimeline(key: Long, millis: Int, onDone: () -> Unit): Animat
     return t
 }
 
+@Composable
 private fun Modifier.skippable(label: String, onDone: () -> Unit): Modifier = this
     .fillMaxSize()
-    .clickable(interactionSource = MutableInteractionSource(), indication = null, onClick = onDone)
+    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDone)
     .semantics { contentDescription = label }
 
 /** Shipping a model: the rocket lifts off on a column of fire and the citations land. */

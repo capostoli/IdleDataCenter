@@ -256,3 +256,48 @@ short list.
     are byte-for-byte unchanged.
 82. **Era colours.** The header's glow shifts with the era: garage navy, startup teal,
     hyperscaler indigo, megaproject violet, stellar plum.
+
+## Round 13: polish, accessibility and a bug review
+
+83. **Rush can't pump rewards.** Goal rewards, the daily grant and Compute Grants are paid on the
+    lab's pace, and a rush counted toward it: tapping every machine just before claiming paid
+    about twice as much, and lifted Best income too. Payouts and the record now ignore rush;
+    rushing still doubles what the machines themselves train. Found by a code review of
+    Rounds 10 to 12; a test covers it.
+84. **Journal kept updating when full.** The journal holds 300 entries. Once full, its length
+    stopped changing, so the cached list never refreshed and new ships and perks did not show
+    until the app restarted.
+85. **One Back closes the details sheet.** The sheet could stop half open, and Back then only
+    moved it up a notch. It now opens at full height and closes in one press.
+86. **Smaller fixes from the review.** The income chart said "Last 10m" for 9m 55s of readings.
+    The daily grant waits until a launch or warp scene has finished instead of popping over it.
+    With animations switched off for the whole phone, shipping and paradigm shifts skip their
+    long scenes and sounds, as they already did with the in-game Reduce motion. The tap-to-skip
+    layer on those scenes no longer rebuilds every frame. A run about to finish reads "0.1s",
+    never "0.0s".
+87. **Milestone haptics on Android 8 to 10.** The milestone buzz used a vibration pattern that
+    arrived in Android 11, so older phones felt nothing. They get a long-press buzz instead.
+88. **TalkBack.** Section titles are headings. The parameter counter reads the real total, not a
+    frame of its roll. Banners are announced as they arrive. A badged tab says "Something new".
+    Each goal reads as one line. Achievements say "Unlocked" or "Locked, 40% of the way". Every
+    switch row (settings and the Procurement switch) is a single target that reads its state,
+    so the label can be tapped as well as the switch.
+89. **Tablets.** The header, tabs and floating buttons stop at 640dp wide and sit centred,
+    instead of stretching cards into long thin strips. The header's era glow still spans the
+    screen.
+90. **3D art on the big buttons.** Ship the model shows the rocket instead of an emoji, and
+    citation prices on Ship and on every perk show the citation scroll, matching the rest of
+    the game.
+91. **Version 1.2.0** (versionCode 3). Lint tidy-ups: an unused colour removed, the save uses
+    the KTX `edit {}` helper, and SectionTitle takes its modifier first like other composables.
+92. **README.** Describes rush, Procurement, goal swaps, the journal, the details sheet, the
+    NEXT buy mode, the scenes and their Reduce motion switch, 48 achievements and 26 models,
+    with five new screenshots: the Lab mid-rush, the details sheet, perks, the launch and the
+    journal.
+
+### Where it stands
+
+96 unit tests pass. The simulated player first ships at 27 minutes, trains the Superintelligence
+after 6h 29m of active play and reaches a second one 2h 21m into the next paradigm. Still left alone:
+the quick ship chains around the 1h45m mark, which feel rewarding rather than broken, and the
+portrait lock, which Android 16 ignores on large screens (the layout now copes either way).

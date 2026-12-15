@@ -35,6 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -152,8 +154,10 @@ fun ReleaseTab(
                 remember { mutableFloatStateOf(0f) }
             }
             ActionButton(
-                title = if (prestige.canShip) "🚀  Ship the model" else "Collect more parameters to earn a citation",
+                title = if (prestige.canShip) "Ship the model" else "Collect more parameters to earn a citation",
+                leadingArt = if (prestige.canShip) Arts.ROCKET else null,
                 detail = if (prestige.canShip) "+${prestige.pendingLabel}" else null,
+                detailArt = if (prestige.canShip) Arts.CITATION else null,
                 enabled = prestige.canShip,
                 accent = Palette.Violet,
                 minHeight = 52.dp,
@@ -290,7 +294,10 @@ private fun PerkRow(perk: PerkUi, onBuy: () -> Unit, onSwitch: (Boolean) -> Unit
         }
         if (perk.switchedOn != null) {
             Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.toggleable(value = perk.switchedOn, role = Role.Switch, onValueChange = onSwitch),
+            ) {
                 Text(
                     text = if (perk.switchedOn) "Buying for you" else "Switched off",
                     color = if (perk.switchedOn) Palette.Text else Palette.TextDim,
@@ -299,7 +306,7 @@ private fun PerkRow(perk: PerkUi, onBuy: () -> Unit, onSwitch: (Boolean) -> Unit
                 )
                 Switch(
                     checked = perk.switchedOn,
-                    onCheckedChange = onSwitch,
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Palette.TextOnAccent,
                         checkedTrackColor = Palette.Violet,
@@ -314,7 +321,8 @@ private fun PerkRow(perk: PerkUi, onBuy: () -> Unit, onSwitch: (Boolean) -> Unit
             Spacer(Modifier.height(8.dp))
             ActionButton(
                 title = if (owned) "Upgrade" else "Unlock",
-                detail = "📜 ${perk.costLabel}",
+                detail = perk.costLabel,
+                detailArt = Arts.CITATION,
                 enabled = perk.affordable,
                 accent = Palette.Violet,
                 onClick = onBuy,

@@ -58,6 +58,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -119,6 +121,10 @@ fun ActionButton(
     eta: String? = null,
     /** Keep firing [onClick], faster and faster, while the button is held down. */
     repeatOnHold: Boolean = false,
+    /** A picture in [Arts] before the title, such as the rocket on Ship. */
+    leadingArt: Int? = null,
+    /** A picture in [Arts] before [detail], such as the citation scroll on a price. */
+    detailArt: Int? = null,
 ) {
     val content = if (enabled) Palette.TextOnAccent else Palette.TextDim
     // A quick squish while pressed makes every purchase feel physical.
@@ -185,6 +191,10 @@ fun ActionButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (detail == null) Arrangement.Center else Arrangement.Start,
     ) {
+        if (leadingArt != null) {
+            ArtImage(leadingArt, 24.dp, dimmed = !enabled)
+            Spacer(Modifier.width(8.dp))
+        }
         Text(
             text = title,
             color = content,
@@ -205,6 +215,10 @@ fun ActionButton(
         if (detail != null) {
             Spacer(Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
+            if (detailArt != null) {
+                ArtImage(detailArt, 20.dp, dimmed = !enabled)
+                Spacer(Modifier.width(4.dp))
+            }
             Text(
                 text = detail,
                 color = content,
@@ -406,13 +420,14 @@ fun ThinBar(fraction: Float, color: Color, modifier: Modifier = Modifier, height
 }
 
 @Composable
-fun SectionTitle(title: String, subtitle: String? = null, modifier: Modifier = Modifier) {
+fun SectionTitle(title: String, modifier: Modifier = Modifier, subtitle: String? = null) {
     Column(modifier = modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
         Text(
             text = title,
             color = Palette.Text,
             fontWeight = FontWeight.Bold,
             fontSize = 20.sp,
+            modifier = Modifier.semantics { heading() },
         )
         if (subtitle != null) {
             Text(

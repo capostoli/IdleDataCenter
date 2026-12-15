@@ -35,6 +35,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.semantics
 import com.idledatacenter.app.game.Fmt
 import androidx.compose.ui.text.font.FontWeight
@@ -344,7 +347,12 @@ fun MoreTab(
 @Composable
 private fun AchievementRow(achievement: AchievementUi) {
     Panel(borderColor = if (achievement.unlocked) Palette.Amber.copy(alpha = 0.5f) else Palette.Outline) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.semantics(mergeDescendants = true) {
+                stateDescription = if (achievement.unlocked) "Unlocked" else "Locked, ${(achievement.progress * 100).toInt()}% of the way"
+            },
+        ) {
             IconBadge("🏆", dimmed = !achievement.unlocked, size = 40.dp, art = Arts.TROPHY)
             Column(modifier = Modifier.padding(start = 12.dp)) {
                 Text(
@@ -403,7 +411,8 @@ private fun IncomeChart(samples: List<Double>, scientific: Boolean) {
     val peak = samples.max()
     Row(modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp)) {
         Text(
-            "Last ${Fmt.duration(samples.size * 5.0)}",
+            // Readings are five seconds apart, so n of them span n - 1 gaps.
+            "Last ${Fmt.duration((samples.size - 1) * 5.0)}",
             color = Palette.TextDim,
             fontSize = 12.sp,
             modifier = Modifier.weight(1f),
@@ -475,9 +484,11 @@ private fun ShareRow(share: ShareUi) {
 
 @Composable
 private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    // The whole row is the switch, so the label is a target too and is read with its state.
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -489,7 +500,7 @@ private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
         )
         Switch(
             checked = checked,
-            onCheckedChange = onChange,
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Palette.TextOnAccent,
                 checkedTrackColor = Palette.Teal,

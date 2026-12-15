@@ -80,10 +80,14 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
         return mult
     }
 
-    fun speedMultiplier(index: Int, withBoost: Boolean = true): Double {
+    /**
+     * [withRush] counts a rush in progress. Live training does; the pace that rewards are paid
+     * on does not, or tapping a machine just before claiming would double the payout.
+     */
+    fun speedMultiplier(index: Int, withBoost: Boolean = true, withRush: Boolean = withBoost): Double {
         var mult = 2.0.pow(milestonesReached(state.generators[index].owned))
         if (withBoost && state.boost == BoostType.OVERCLOCK) mult *= 3.0
-        if (withBoost && state.generators[index].rush > 0.0) mult *= Balance.RUSH_SPEED
+        if (withRush && state.generators[index].rush > 0.0) mult *= Balance.RUSH_SPEED
         return mult
     }
 
@@ -98,30 +102,33 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
     }
 
     /** Seconds one training run takes right now. */
-    fun cycleTime(index: Int, withBoost: Boolean = true): Double =
-        Generators.all[index].baseTime / speedMultiplier(index, withBoost)
+    fun cycleTime(index: Int, withBoost: Boolean = true, withRush: Boolean = withBoost): Double =
+        Generators.all[index].baseTime / speedMultiplier(index, withBoost, withRush)
 
     /** Parameters one finished training run pays out right now. */
     fun revenuePerCycle(index: Int, withBoost: Boolean = true): Double =
         Generators.all[index].baseRevenue * state.generators[index].owned * profitMultiplier(index, withBoost)
 
-    fun ratePerSecond(index: Int, withBoost: Boolean = true): Double =
+    fun ratePerSecond(index: Int, withBoost: Boolean = true, withRush: Boolean = withBoost): Double =
         if (state.generators[index].owned == 0) 0.0
-        else revenuePerCycle(index, withBoost) / cycleTime(index, withBoost)
+        else revenuePerCycle(index, withBoost) / cycleTime(index, withBoost, withRush)
 
-    /** Output of automated generators only: what the lab earns with no taps. */
-    fun incomePerSecond(): Double {
+    /**
+     * Output of automated generators only: what the lab earns with no taps. Rewards and records
+     * read it with [withRush] false, so they cannot be pumped by tapping first.
+     */
+    fun incomePerSecond(withRush: Boolean = true): Double {
         var total = 0.0
         for (i in state.generators.indices) {
-            if (state.generators[i].automated) total += ratePerSecond(i)
+            if (state.generators[i].automated) total += ratePerSecond(i, withRush = withRush)
         }
         return total
     }
 
     /** Output if every owned generator ran back to back. */
-    fun potentialPerSecond(): Double {
+    fun potentialPerSecond(withRush: Boolean = true): Double {
         var total = 0.0
-        for (i in state.generators.indices) total += ratePerSecond(i)
+        for (i in state.generators.indices) total += ratePerSecond(i, withRush = withRush)
         return total
     }
 
@@ -320,7 +327,7 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
             procure()
         }
 
-        val income = incomePerSecond()
+        val income = incomePerSecond(withRush = false)
         if (income > state.bestIncome) state.bestIncome = income
     }
 
@@ -404,7 +411,7 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
             0 -> applyBoost(BoostType.HYPE)
             1 -> applyBoost(BoostType.OVERCLOCK)
             else -> {
-                val grant = max(potentialPerSecond() * Balance.GRANT_SECONDS, Balance.GRANT_MINIMUM)
+                val grant = max(potentialPerSecond(withRush = false) * Balance.GRANT_SECONDS, Balance.GRANT_MINIMUM)
                 earn(grant)
                 EventOutcome(OutcomeKind.GRANT, "💰", "Compute Grant", "+${Fmt.number(grant, state.scientific)} parameters", paid = true)
             }

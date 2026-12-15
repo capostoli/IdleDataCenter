@@ -30,7 +30,7 @@ object Daily {
         val state = engine.state
         if (state.lastDailyDay >= today) return null
         val day = nextStep(state.lastDailyDay, state.dailyStreak, today)
-        val pace = max(engine.incomePerSecond(), engine.potentialPerSecond() * Balance.GOAL_POTENTIAL_SHARE)
+        val pace = max(engine.incomePerSecond(withRush = false), engine.potentialPerSecond(withRush = false) * Balance.GOAL_POTENTIAL_SHARE)
         val amount = max(pace * minutes[day - 1] * 60.0, MINIMUM)
         return DailyOffer(day, amount, hype = day == LADDER_DAYS)
     }
