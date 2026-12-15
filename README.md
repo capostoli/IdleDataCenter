@@ -6,10 +6,11 @@ filter, collect parameters, and scale all the way up to a Dyson swarm training a
 Built with Kotlin and Jetpack Compose. No ads, no network access, no permissions.
 
 <p>
-  <img src="docs/screenshots/lab.png" width="24%" alt="The lab: compute tiers running training jobs" />
-  <img src="docs/screenshots/research.png" width="24%" alt="Research upgrades" />
-  <img src="docs/screenshots/release.png" width="24%" alt="Shipping the model for citations" />
-  <img src="docs/screenshots/achievements.png" width="24%" alt="Achievements" />
+  <img src="docs/screenshots/lab.png" width="19%" alt="The lab: goals, compute tiers running training jobs, and a viral moment" />
+  <img src="docs/screenshots/team.png" width="19%" alt="The team: hire someone to run each kind of compute" />
+  <img src="docs/screenshots/research.png" width="19%" alt="Research breakthroughs" />
+  <img src="docs/screenshots/release.png" width="19%" alt="Shipping the model for citations" />
+  <img src="docs/screenshots/achievements.png" width="19%" alt="Achievements with progress bars" />
 </p>
 
 ## How it plays

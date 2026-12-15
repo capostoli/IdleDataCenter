@@ -129,3 +129,21 @@ emulator before it was committed.
     early earnings vanish in that subtraction. Each paradigm now keeps its own count.
 39. Two achievements (37 in total), two late-game headlines, and the Release tab shows this
     paradigm's parameters and your insights.
+
+## Round 8: final pass
+
+40. **Purchases are saved within a second.** Hires, research and compute were only saved by
+    the 15-second autosave or when the app was paused, so the system killing the app could
+    undo the last few purchases. Found by reinstalling mid-test; checked by force-stopping two
+    seconds after hiring.
+41. **Team rows use the 3D art** of the compute each person runs, matching Research.
+42. New README screenshots, and the README describes perks, the daily grant, the ending and
+    paradigms.
+
+### Where it stands
+
+77 unit tests pass, including a simulated player that reaches the ending in about 7 hours of
+active play (first ship that doubles output at 27 minutes) and a second paradigm in under 3.
+Known and left alone: very quick ship chains in the middle of the first paradigm (runs of 2 to 4
+minutes around the 1h45m mark), and the viral-moment bubble can sit over the bottom-right of a
+short list.

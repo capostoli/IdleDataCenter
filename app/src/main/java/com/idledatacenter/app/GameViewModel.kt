@@ -176,6 +176,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         sounds.release()
     }
 
+    /**
+     * Saves within a second of a purchase. Not at once, so tapping Buy twenty times does not
+     * write twenty saves, but soon enough that the system killing the app loses nothing.
+     */
+    private fun saveSoon() {
+        saveTimer = max(saveTimer, AUTOSAVE_SECONDS - SAVE_SOON_SECONDS)
+    }
+
     private fun persist() {
         state.lastSeen = max(state.lastSeen, System.currentTimeMillis())
         repo.save(state)
@@ -239,6 +247,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val globalBefore = engine.globalMilestonesReached()
         if (!engine.buyGenerator(index)) return
         play(Sfx.BUY)
+        saveSoon()
 
         if (index > state.highestTierEver) {
             state.highestTierEver = index
@@ -281,6 +290,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun hireManager(index: Int) {
         if (engine.hireManager(index)) {
             play(Sfx.UPGRADE)
+            saveSoon()
             checkAchievements()
             refresh()
         }
@@ -289,6 +299,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun buyUpgrade(id: String) {
         if (engine.buyUpgrade(id)) {
             play(Sfx.UPGRADE)
+            saveSoon()
             checkAchievements()
             refresh()
         }
@@ -885,6 +896,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         /** The lab-wide bonus card appears once this many kinds of compute are built. */
         const val LAB_BONUS_SHOWN_AT_KINDS = 4
         const val AUTOSAVE_SECONDS = 15.0
+        const val SAVE_SOON_SECONDS = 1.0
         const val OFFLINE_REPORT_SECONDS = 60.0
         const val BANNER_SECONDS = 2.8
         const val MAX_QUEUED_BANNERS = 6

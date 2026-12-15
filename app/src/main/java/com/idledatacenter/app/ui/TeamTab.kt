@@ -27,6 +27,7 @@ fun TeamTab(ui: UiState, onHire: (Int) -> Unit) {
         items(ui.managers, key = { it.index }) { manager ->
             PurchaseRow(
                 icon = manager.icon,
+                art = manager.index,
                 title = manager.name,
                 caption = manager.role,
                 subtitle = manager.effect,
