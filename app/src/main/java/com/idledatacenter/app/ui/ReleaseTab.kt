@@ -51,7 +51,7 @@ fun ReleaseTab(ui: UiState, onShip: () -> Unit, onBuyPerk: (String) -> Unit) {
         item(key = "citations") {
             Panel(borderColor = Palette.Violet.copy(alpha = 0.45f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge("📜")
+                    IconBadge("📜", size = 52.dp, art = Arts.CITATION)
                     Column(modifier = Modifier.padding(start = 12.dp)) {
                         Text("CITATIONS", color = Palette.TextDim, fontSize = 11.sp, letterSpacing = 1.2.sp)
                         Text(

@@ -384,7 +384,7 @@ private fun RunButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        TierArt(index = index, size = 46.dp, dimmed = dimmed)
+        TierArt(index = index, size = 52.dp, dimmed = dimmed)
     }
 }
 
@@ -415,7 +415,11 @@ private fun GoalRow(goal: GoalUi, onClaim: (Int) -> Unit) {
         // Fixed height: a Claim button appearing must not push the compute cards under the finger.
         modifier = Modifier.height(42.dp),
     ) {
-        Text(goal.icon, fontSize = 18.sp, modifier = Modifier.width(28.dp))
+        if (goal.art != null) {
+            ArtImage(goal.art, 26.dp, modifier = Modifier.padding(end = 6.dp))
+        } else {
+            Text(goal.icon, fontSize = 18.sp, modifier = Modifier.width(32.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = goal.text,

@@ -49,6 +49,7 @@ fun ResearchTab(ui: UiState, onBuy: (String) -> Unit) {
         items(ui.upgrades, key = { it.id }) { upgrade ->
             PurchaseRow(
                 icon = upgrade.icon,
+                art = upgrade.art,
                 title = upgrade.name,
                 subtitle = upgrade.effect,
                 buttonLabel = upgrade.costLabel,
@@ -63,6 +64,7 @@ fun ResearchTab(ui: UiState, onBuy: (String) -> Unit) {
 @Composable
 fun PurchaseRow(
     icon: String,
+    art: Int? = null,
     title: String,
     subtitle: String,
     buttonLabel: String,
@@ -74,7 +76,7 @@ fun PurchaseRow(
 ) {
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(icon, dimmed = dimmed)
+            IconBadge(icon, dimmed = dimmed, art = art)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(

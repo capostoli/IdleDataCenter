@@ -103,3 +103,13 @@ emulator before it was committed.
     for your cheapest unmanaged compute) or a Breakthrough (the cheapest open research, free).
 32. **Back up your lab.** Settings can copy your save to the clipboard as one line of text and
     paste one back, with a confirmation before anything is replaced.
+
+## Round 6: 3D art
+
+33. **Rendered icons instead of emoji.** All ten kinds of compute, plus citations, research,
+    viral moments and trophies, are now stylised 3D models rendered in Blender with one shared
+    camera, light rig and palette (`art/build_icons.py` rebuilds the whole set in about ten
+    seconds). They show on the run buttons, research rows, goals, the citation card,
+    achievements, story banners and the viral-moment bubble. Locked items show a greyed copy.
+    The 14 pictures add 190 KB to the app as WebP.
+34. **Viral bubble restyled** to a dark violet disc so the gold star reads against it.

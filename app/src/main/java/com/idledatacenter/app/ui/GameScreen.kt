@@ -592,12 +592,12 @@ private fun EventBubble(
                     }
                     .padding(8.dp)
                     .clip(CircleShape)
-                    .background(Brush.radialGradient(listOf(Palette.Amber, Palette.AmberDeep)))
+                    .background(Brush.radialGradient(listOf(Color(0xFF4A3B7A), Palette.SurfaceHigh)))
                     .clickable(role = Role.Button, onClick = hapticClick(onClick))
                     .semantics { contentDescription = "Collect the viral moment bonus" },
                 contentAlignment = Alignment.Center,
             ) {
-                Text("✨", fontSize = 28.sp)
+                ArtImage(Arts.VIRAL, 46.dp)
             }
             Spacer(Modifier.height(4.dp))
             Text(
@@ -648,7 +648,7 @@ private fun BannerHost(banner: Banner?, onDismiss: () -> Unit, modifier: Modifie
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(shown.icon, fontSize = 24.sp)
+                if (shown.art != null) ArtImage(shown.art, 34.dp) else Text(shown.icon, fontSize = 24.sp)
                 Column(modifier = Modifier.padding(start = 12.dp)) {
                     Text(
                         text = shown.title,

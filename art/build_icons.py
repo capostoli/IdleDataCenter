@@ -115,6 +115,7 @@ def lin(h):
 TEAL, AMBER, VIOLET, ORANGE = "#4FE3C1", "#FFC857", "#B69CFF", "#FF8A3D"
 OFFWHITE, BONE, SLATE, STEEL = "#E4E2DC", "#CFCBC2", "#5E6C86", "#8C98AE"
 NAVY, GRAPHITE, INK = "#2C3856", "#3A404E", "#232836"
+AMBER_CLAY = "#F0A63A"   # lit clay reads lighter than its base colour; this lands near AMBER on screen
 RIM_COLOR = "#9FC8FF"
 
 # camera / style constants shared by every icon
@@ -208,6 +209,18 @@ def mat_emit(hexcol, strength=1.0, glow=1.0):
     return m
 
 
+def _ramp(cr, stops):
+    """Fill a ColorRamp node with [(pos, hex), ...] (sorted by pos)."""
+    stops = sorted(stops)
+    els = cr.color_ramp.elements
+    els[0].position = stops[0][0]
+    els[1].position = stops[-1][0]
+    for pos, _ in stops[1:-1]:
+        els.new(pos)
+    for el, (pos, hx) in zip(els, stops):
+        el.color = lin(hx) + (1.0,)
+
+
 def mat_emit_ramp(stops, axis="X", strength=1.0, glow=1.0, name="ramp", coords="Generated"):
     """Emissive gradient. stops = [(pos, hex), ...] along a Generated-coordinate axis."""
     key = ("ramp", tuple(stops), axis, strength, glow, coords)
@@ -218,14 +231,7 @@ def mat_emit_ramp(stops, axis="X", strength=1.0, glow=1.0, name="ramp", coords="
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(tc.outputs[coords], sep.inputs[0])
     cr = nt.nodes.new("ShaderNodeValToRGB")
-    els = cr.color_ramp.elements
-    while len(els) > len(stops):
-        els.remove(els[-1])
-    while len(els) < len(stops):
-        els.new(0.5)
-    for el, (pos, hx) in zip(els, stops):
-        el.position = pos
-        el.color = lin(hx) + (1.0,)
+    _ramp(cr, stops)
     nt.links.new(sep.outputs[axis], cr.inputs[0])
     e = nt.nodes.new("ShaderNodeEmission")
     e.inputs["Strength"].default_value = strength
@@ -264,12 +270,7 @@ def mat_fresnel_emit(stops, strength=1.0, glow=1.0, name="fres"):
     lw = nt.nodes.new("ShaderNodeLayerWeight")
     lw.inputs["Blend"].default_value = 0.5
     cr = nt.nodes.new("ShaderNodeValToRGB")
-    els = cr.color_ramp.elements
-    while len(els) < len(stops):
-        els.new(0.5)
-    for el, (pos, hx) in zip(els, stops):
-        el.position = pos
-        el.color = lin(hx) + (1.0,)
+    _ramp(cr, stops)
     nt.links.new(lw.outputs["Facing"], cr.inputs[0])
     e = nt.nodes.new("ShaderNodeEmission")
     e.inputs["Strength"].default_value = strength
@@ -287,9 +288,9 @@ def mat_planet():
     m, nt, out = _new_mat("planet")
     tc = nt.nodes.new("ShaderNodeTexCoord")
     nz = nt.nodes.new("ShaderNodeTexNoise")
-    nz.inputs["Scale"].default_value = 1.3
-    nz.inputs["Detail"].default_value = 3.0
-    nz.inputs["Roughness"].default_value = 0.55
+    nz.inputs["Scale"].default_value = 1.15
+    nz.inputs["Detail"].default_value = 1.5
+    nz.inputs["Roughness"].default_value = 0.45
     nt.links.new(tc.outputs["Object"], nz.inputs["Vector"])
     cr = nt.nodes.new("ShaderNodeValToRGB")
     cr.color_ramp.interpolation = "CONSTANT"
@@ -326,47 +327,8 @@ def mat_planet():
     return m
 
 
-def mat_brain():
-    """Violet clay brain with glowing teal 'circuit' veins."""
-    key = ("brain",)
-    if key in _MATS:
-        return _MATS[key]
-    m, nt, out = _new_mat("brain")
-    tc = nt.nodes.new("ShaderNodeTexCoord")
-    wv = nt.nodes.new("ShaderNodeTexWave")
-    wv.wave_type = "BANDS"
-    wv.bands_direction = "Y"
-    wv.inputs["Scale"].default_value = 1.6
-    wv.inputs["Distortion"].default_value = 9.0
-    wv.inputs["Detail"].default_value = 1.5
-    wv.inputs["Detail Scale"].default_value = 1.4
-    nt.links.new(tc.outputs["Object"], wv.inputs["Vector"])
-    cr = nt.nodes.new("ShaderNodeValToRGB")  # thin bright line where the wave peaks
-    cr.color_ramp.elements[0].position = 0.86
-    cr.color_ramp.elements[0].color = (0, 0, 0, 1)
-    cr.color_ramp.elements[1].position = 0.97
-    cr.color_ramp.elements[1].color = (1, 1, 1, 1)
-    nt.links.new(wv.outputs["Fac"], cr.inputs[0])
-    b = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    b.inputs["Base Color"].default_value = lin("#8E78E6") + (1,)
-    b.inputs["Roughness"].default_value = 0.42
-    b.inputs["Coat Weight"].default_value = 0.3
-    b.inputs["Emission Color"].default_value = lin(TEAL) + (1,)
-    nt.links.new(cr.outputs[0], b.inputs["Emission Strength"])
-    nt.links.new(b.outputs[0], out.inputs["Surface"])
-    aov = nt.nodes.new("ShaderNodeOutputAOV")
-    aov.aov_name = "glow"
-    mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = "RGBA"; mix.blend_type = "MIX"
-    mix.inputs[6].default_value = (0, 0, 0, 1)
-    mix.inputs[7].default_value = tuple(c * 0.9 for c in lin(TEAL)) + (1,)
-    nt.links.new(cr.outputs[0], mix.inputs[0])
-    nt.links.new(mix.outputs[2], aov.inputs["Color"])
-    _MATS[key] = m
-    return m
-
-
-def mat_glass(hexcol="#9FC8FF", alpha=0.18):
-    key = ("glass", hexcol, alpha)
+def mat_glass(hexcol="#9FC8FF", alpha=0.18, rim=0.6, spec=0.8):
+    key = ("glass", hexcol, alpha, rim, spec)
     if key in _MATS:
         return _MATS[key]
     m, nt, out = _new_mat("glass")
@@ -374,8 +336,8 @@ def mat_glass(hexcol="#9FC8FF", alpha=0.18):
     b.inputs["Base Color"].default_value = lin(hexcol) + (1.0,)
     b.inputs["Roughness"].default_value = 0.08
     b.inputs["Alpha"].default_value = alpha
-    b.inputs["Specular IOR Level"].default_value = 0.8
-    _rim(nt, b, 0.6)
+    b.inputs["Specular IOR Level"].default_value = spec
+    _rim(nt, b, rim)
     nt.links.new(b.outputs[0], out.inputs["Surface"])
     m.surface_render_method = "BLENDED"
     m.use_transparent_shadow = True
@@ -474,6 +436,32 @@ class MB:
         for i in range(n):
             self.bm.faces.new((bot[i], bot[(i + 1) % n], top[(i + 1) % n], top[i]))
         self._assign(bot + top, mat)
+        return self
+
+    def puff(self, pts, depth, loc=(0, 0, 0), mat=None, rot=(0, 0, 0), scale=(1, 1, 1), rings=7, power=0.45):
+        """Inflated 'pillow' version of a star-shaped 2D outline (XY), thickness `depth` along Z."""
+        M = _mtx(loc, rot, scale)
+        n = len(pts)
+        layers = []
+        for k in range(-rings, rings + 1):
+            if abs(k) == rings:
+                layers.append([self.bm.verts.new(M @ Vector((0, 0, math.copysign(depth / 2, k))))])
+                continue
+            t = (math.pi / 2) * k / rings
+            s = math.cos(t) ** power
+            z = depth / 2 * math.sin(t)
+            layers.append([self.bm.verts.new(M @ Vector((x * s, y * s, z))) for x, y in pts])
+        for a, b in zip(layers[:-1], layers[1:]):
+            if len(a) == 1:
+                for i in range(n):
+                    self.bm.faces.new((a[0], b[(i + 1) % n], b[i]))
+            elif len(b) == 1:
+                for i in range(n):
+                    self.bm.faces.new((a[i], a[(i + 1) % n], b[0]))
+            else:
+                for i in range(n):
+                    self.bm.faces.new((a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]))
+        self._assign([v for l in layers for v in l], mat)
         return self
 
     def lathe(self, profile, loc=(0, 0, 0), mat=None, rot=(0, 0, 0), segs=48, scale=(1, 1, 1)):
@@ -628,7 +616,7 @@ def _setup_compositor(sc):
     glare.inputs["Quality"].default_value = "High"
     glare.inputs["Threshold"].default_value = 0.0
     glare.inputs["Smoothness"].default_value = 0.0
-    glare.inputs["Strength"].default_value = 1.0
+    glare.inputs["Strength"].default_value = 1.15
     glare.inputs["Size"].default_value = 0.55
     L.new(rl.outputs["glow"], glare.inputs["Image"])
     gain = N.new("ShaderNodeMix")
@@ -645,11 +633,18 @@ def _setup_compositor(sc):
     m2 = N.new("ShaderNodeMath"); m2.operation = "MAXIMUM"
     L.new(m1.outputs[0], m2.inputs[0]); L.new(sep.outputs["Blue"], m2.inputs[1])
     m2.use_clamp = True
+    # drop the faint bloom tail so the frame edges stay fully transparent
+    floor = N.new("ShaderNodeMapRange")
+    floor.inputs["From Min"].default_value = 0.015
+    floor.inputs["From Max"].default_value = 1.0
+    floor.clamp = True
+    L.new(m2.outputs[0], floor.inputs["Value"])
+    g_a = floor.outputs[0]
     # a' = a + g - a*g
     mul = N.new("ShaderNodeMath"); mul.operation = "MULTIPLY"
-    L.new(rl.outputs["Alpha"], mul.inputs[0]); L.new(m2.outputs[0], mul.inputs[1])
+    L.new(rl.outputs["Alpha"], mul.inputs[0]); L.new(g_a, mul.inputs[1])
     add = N.new("ShaderNodeMath"); add.operation = "ADD"
-    L.new(rl.outputs["Alpha"], add.inputs[0]); L.new(m2.outputs[0], add.inputs[1])
+    L.new(rl.outputs["Alpha"], add.inputs[0]); L.new(g_a, add.inputs[1])
     sub = N.new("ShaderNodeMath"); sub.operation = "SUBTRACT"; sub.use_clamp = True
     L.new(add.outputs[0], sub.inputs[0]); L.new(mul.outputs[0], sub.inputs[1])
     sa = N.new("CompositorNodeSetAlpha")
@@ -857,11 +852,6 @@ def rr_pts(w, h, rad, seg=6):
     return pts
 
 
-def face_cam_rot(tilt=0.6, yaw=1.0):
-    """Euler that turns a model's -Y front towards the camera (partially, to keep some 3/4 depth)."""
-    return (0.0, 0.0, CAM_AZ * yaw)
-
-
 # ---------------------------------------------------------------------------
 # Models. Convention: front faces -Y, ground at z = 0, roughly 3 units across.
 # Each returns (shadow_radius or None, shadow_center).
@@ -977,35 +967,36 @@ def build_gen1_workstation():
         for sy in (-1, 1):
             feet.cyl(0.09, fz, (sx * (L / 2 - 0.25), sy * (W / 2 - 0.2), fz / 2), dark, segs=20)
     feet.obj("feet", bevel=0.02)
-    # interior
+    # interior (kept below the band hidden by the top panel from this camera angle)
     xi0, xi1 = -L / 2 + t, L / 2 - 1.6 * t
     xc, Li = (xi0 + xi1) / 2, xi1 - xi0
     yb = W / 2 - t
     inn = MB()
-    inn.box((Li, 0.04, H - 2 * t), (xc, yb - 0.02, z0 + H / 2), dark)                      # motherboard
-    inn.box((Li, W - t - 0.08, 0.48), (xc, -t / 2 + 0.04, z0 + t + 0.24), inner)            # PSU shroud
-    inn.box((0.5, 0.12, 0.5), (xc + 0.15, yb - 0.1, z0 + 1.95), gpu_m)                     # CPU block
+    inn.box((Li, 0.04, H - 2 * t), (xc, yb - 0.02, z0 + H / 2), inner)                     # motherboard
+    inn.box((Li, W - t - 0.08, 0.36), (xc, -t / 2 + 0.04, z0 + t + 0.18), dark)             # PSU shroud
+    inn.box((0.46, 0.14, 0.46), (xc - 0.35, yb - 0.1, z0 + 1.72), gpu_m)                   # CPU block
     for i in range(4):
-        inn.box((0.06, 0.14, 0.55), (xc + 0.62 + i * 0.1, yb - 0.1, z0 + 1.9), gpu_m)       # RAM
+        inn.box((0.06, 0.16, 0.5), (xc + 0.12 + i * 0.1, yb - 0.1, z0 + 1.72), gpu_m)      # RAM
     inn.obj("interior", bevel=0.02)
     glow = MB()
     for i in range(4):
-        glow.box((0.06, 0.15, 0.07), (xc + 0.62 + i * 0.1, yb - 0.1, z0 + 2.2), violet)
-    glow.box((Li * 0.8, 0.02, 0.04), (xc, -W / 2 + 0.11, z0 + t + 0.36), teal)              # shroud strip
-    glow.torus(0.17, 0.025, (xc + 0.15, yb - 0.17, z0 + 1.95), violet, rot=(math.pi / 2, 0, 0), segs=36)
+        glow.box((0.065, 0.17, 0.08), (xc + 0.12 + i * 0.1, yb - 0.1, z0 + 2.0), violet)
+    glow.box((Li * 0.8, 0.02, 0.04), (xc, -W / 2 + 0.11, z0 + t + 0.27), teal)              # shroud strip
+    glow.torus(0.16, 0.03, (xc - 0.35, yb - 0.18, z0 + 1.72), violet, rot=(math.pi / 2, 0, 0), segs=36)
     glow.obj("interior_glow", bevel=0.0)
-    # vertical-mount GPU facing the glass
+    point_light("case_rgb", (xc, -0.05, z0 + 1.45), 60.0, VIOLET, radius=0.3)
+    point_light("case_rgb2", (xc + 0.4, -0.2, z0 + 0.65), 25.0, TEAL, radius=0.3)
+    # big vertical-mount GPU facing the glass
     gy = -W / 2 + 0.36
-    gz = z0 + 1.05
+    gz = z0 + 0.98
     g = MB()
-    g.box((1.62, 0.2, 0.66), (xc - 0.04, gy, gz), gpu_m)
-    g.box((1.4, 0.22, 0.06), (xc - 0.04, gy + 0.05, gz - 0.38), dark)                         # bracket/pcb edge
-    g.obj("gpu", bevel=0.04)
+    g.box((Li - 0.1, 0.22, 0.78), (xc, gy, gz), gpu_m)
+    g.obj("gpu", bevel=0.05)
     fans, fan_glow = MB(), MB()
     for i in range(3):
-        _fan(fans, fan_glow, (xc - 0.54 + i * 0.5, gy - 0.11, gz), 0.215, "-Y", teal, dark, fanblade)
+        _fan(fans, fan_glow, (xc - 0.62 + i * 0.62, gy - 0.12, gz - 0.04), 0.27, "-Y", teal, dark, fanblade)
     fans.obj("gpu_fans", bevel=0.008, seg=2)
-    fan_glow.box((1.5, 0.02, 0.035), (xc - 0.04, gy - 0.11, gz + 0.3), amber)                   # accent strip
+    fan_glow.box((Li - 0.3, 0.02, 0.04), (xc, gy - 0.12, gz + 0.33), amber)                    # accent strip
     fan_glow.obj("gpu_glow", bevel=0.0)
     # front intake fans on the +X face
     ff, ffg = MB(), MB()
@@ -1013,10 +1004,25 @@ def build_gen1_workstation():
         _fan(ff, ffg, (L / 2 + 0.005, 0, z0 + 0.55 + i * 0.72), 0.3, "+X", teal, dark, fanblade)
     ff.obj("front_fans", bevel=0.008, seg=2)
     ffg.obj("front_fan_glow", bevel=0.0)
-    # tempered glass side panel
+    # tempered glass side panel with a soft reflection streak
     gl = MB()
-    gl.box((L - 0.12, 0.02, H - 0.12), (0, -W / 2 + 0.015, z0 + H / 2), mat_glass(alpha=0.12))
+    gl.box((L - 0.12, 0.02, H - 0.12), (0, -W / 2 + 0.015, z0 + H / 2), mat_glass("#B8D4FF", alpha=0.06, rim=0.15, spec=0.5))
     gl.obj("glass", bevel=0.02, shadow=False)
+    sk = MB()
+    streak = mat_glass("#FFFFFF", alpha=0.16, rim=0.0, spec=0.2)
+    for (dx, w) in ((-0.35, 0.32), (0.12, 0.1)):
+        sk.box((w, 0.005, H * 1.05), (dx, -W / 2 + 0.002, z0 + H / 2), streak, rot=(0, math.radians(-32), 0))
+    sk_ob = sk.obj("glass_streak", bevel=0.0, shadow=False)
+    sk_ob["no_fit"] = True
+    # clip streaks to the glass with a boolean
+    bmod = sk_ob.modifiers.new("clip", "BOOLEAN")
+    bmod.operation = "INTERSECT"
+    clip = MB()
+    clip.box((L - 0.16, 0.2, H - 0.16), (0, -W / 2, z0 + H / 2), streak)
+    clip_ob = clip.obj("glass_clip", bevel=0.0, shadow=False)
+    clip_ob.hide_render = True
+    clip_ob["no_fit"] = True
+    bmod.object = clip_ob
     return 2.4, (0.1, 0.3)
 
 
@@ -1106,9 +1112,10 @@ def build_gen3_cluster():
         for j, dx in enumerate((-0.18, 0.18)):
             m = cm[(i + j) % 2]
             top = H + 0.14
-            tube("drop%d_%d" % (i, j), [(x + dx, 0.15 - 0.12 + j * 0.24, tz + 0.03),
-                                        (x + dx * 1.3, -0.05 + j * 0.2, tz - 0.3),
-                                        (x + dx, 0.1 + j * 0.1, top + 0.02)], 0.035, m)
+            tube("drop%d_%d" % (i, j), [(x + dx, -0.02, tz + 0.05),
+                                        (x + dx, -0.16, tz - 0.12),
+                                        (x + dx, -0.24, tz - 0.36),
+                                        (x + dx, -0.26, top - 0.02)], 0.04, m)
     return 3.2, (0.1, 0.3)
 
 
@@ -1133,8 +1140,8 @@ def _datahall(mb, mbd, mbe, ox, oy, sx, sy, h, roof=(3, 2), z0=0.0, door=True, b
     mbd.box((sx - 2 * pt, sy - 2 * pt, 0.02), (ox, oy, zt + 0.01), roofm)
     # light band on the two visible facades
     bz = z0 + 0.06 + h * 0.72
-    mbe.box((sx * 0.86, 0.02, 0.075), (ox, oy - sy / 2 - 0.006, bz), glow)
-    mbe.box((0.02, sy * 0.8, 0.075), (ox + sx / 2 + 0.006, oy, bz), glow)
+    mbe.box((sx * 0.86, 0.02, 0.11), (ox, oy - sy / 2 - 0.006, bz), glow)
+    mbe.box((0.02, sy * 0.8, 0.11), (ox + sx / 2 + 0.006, oy, bz), glow)
     # facade pilasters
     npil = max(2, int(sx / 0.45))
     for i in range(npil + 1):
@@ -1198,8 +1205,8 @@ def build_gen5_campus():
     for k, dx in enumerate((-0.3, 0.3)):
         x = sxc + dx
         mbd.box((0.38, 0.5, 0.42), (x, syc + 0.05, g + 0.05 + 0.21), tr)
-        for f in range(4):
-            mbd.box((0.4, 0.04, 0.32), (x, syc - 0.22 - 0.0, g + 0.05 + 0.2), fin) if f == 0 else None
+        for f in range(4):  # radiator fins on the front
+            mbd.box((0.04, 0.08, 0.32), (x - 0.13 + f * 0.087, syc - 0.22, g + 0.05 + 0.2), fin)
         for b in (-0.1, 0.1):
             mbd.cyl(0.035, 0.2, (x + b, syc + 0.05, g + 0.47 + 0.1), mat_clay(OFFWHITE), segs=12)
         mbe.box((0.2, 0.02, 0.04), (x, syc + 0.05 - 0.26, g + 0.38), mat_emit(AMBER, 1.0, 0.9))
@@ -1224,7 +1231,7 @@ def build_gen5_campus():
         trees.cyl(0.04 * s, 0.18 * s, (x, y, g + 0.09 * s), trunk, segs=8)
         trees.ico(0.2 * s, (x, y, g + 0.3 * s), tr_m, scale=(1, 1, 1.15), subdiv=1)
     trees.obj("trees", bevel=0.0, smooth=False)
-    return None
+    return 3.6, (0.0, 0.0)
 
 
 def build_gen6_fab():
@@ -1258,8 +1265,8 @@ def build_gen6_fab():
     mbd.obj("fab_detail", bevel=0.015, seg=2)
     mbe.obj("fab_glow", bevel=0.005, seg=1)
     # the hero: a big glowing wafer on a cradle, turned towards the camera
-    wr = root("wafer_root", loc=(-0.85, -1.05, 0.0), rot=(0, 0, CAM_AZ * 0.8))
-    R, th = 1.02, 0.07
+    wr = root("wafer_root", loc=(-0.95, -1.1, 0.0), rot=(0, 0, CAM_AZ * 0.8))
+    R, th = 1.2, 0.07
     zc = R + 0.16
     disc = MB()
     disc.cyl(R, th, (0, 0, 0), mat_clay("#B9C3D6", rough=0.28, metal=0.6, rim=0.4), rot=(math.pi / 2, 0, 0), segs=96)
@@ -1268,9 +1275,9 @@ def build_gen6_fab():
     tilt.parent = wr
     disc_ob.parent = tilt
     dies = MB()
-    dm = mat_emit_ramp([(0.0, VIOLET), (0.5, "#7FA8FF"), (1.0, TEAL)], axis="X", strength=1.0, glow=0.8,
+    dm = mat_emit_ramp([(0.0, VIOLET), (0.5, "#7FA8FF"), (1.0, TEAL)], axis="X", strength=1.05, glow=1.0,
                        name="dies")
-    s, gap = 0.17, 0.028
+    s, gap = 0.19, 0.03
     n = int(2 * R / (s + gap)) + 1
     for i in range(n):
         for j in range(n):
@@ -1312,24 +1319,22 @@ def build_gen7_fusion():
     se.obj("solenoid_glow", bevel=0.0)
     # plasma: violet tube with a hot inner core
     pl = MB()
-    pl.torus(Rm, 0.24, (0, 0, cz), mat_emit(VIOLET, 1.25, 1.6), segs=96, tsegs=24, rscale=(1.0, 1.25))
+    plasma = mat_fresnel_emit([(0.0, "#E6DCFF"), (0.12, VIOLET), (0.5, "#9474FF"), (1.0, "#6A4BE8")],
+                              strength=1.0, glow=1.5, name="plasma")
+    pl.torus(Rm, 0.22, (0, 0, cz), plasma, segs=96, tsegs=24, rscale=(1.0, 1.2))
     pl.obj("plasma", bevel=0.0, shadow=False)
-    core = MB()
-    core.torus(Rm, 0.12, (0, 0, cz), mat_emit("#F1EAFF", 1.4, 1.2), segs=96, tsegs=16)
-    core.obj("plasma_core", bevel=0.0, shadow=False)
     # toroidal field coils (D-shaped), 12 around the ring
     coils = MB()
-    cm = mat_clay("#D6D9E0", rough=0.45, rim=0.35)
+    cm = mat_clay("#5C6884", rough=0.45, rim=0.4)
     for k in range(12):
         a = 2 * math.pi * k / 12
         coils.torus(0.42, 0.075, (Rm * math.cos(a), Rm * math.sin(a), cz), cm,
-                    rot=(math.pi / 2, 0, a + math.pi / 2), segs=28, tsegs=10, scale=(1.0, 1.3, 1.0),
+                    rot=(math.pi / 2, 0, a), segs=28, tsegs=10, scale=(1.0, 1.3, 1.0),
                     rscale=(1.0, 1.6))
     coils.obj("tf_coils", bevel=0.0)
     pf = MB()
     pfm = mat_clay(GRAPHITE, rough=0.5)
-    for zz in (cz - 0.62, cz + 0.62):
-        pf.torus(Rm + 0.05, 0.05, (0, 0, zz), pfm, segs=96, tsegs=10)
+    pf.torus(Rm + 0.05, 0.05, (0, 0, cz - 0.62), pfm, segs=96, tsegs=10)       # lower poloidal ring
     pf.obj("pf_coils", bevel=0.0)
     return 2.6, (0.0, 0.0)
 
@@ -1344,7 +1349,7 @@ def build_gen8_orbital():
     st = MB()
     hull = mat_clay(OFFWHITE, rough=0.5)
     modm = mat_clay(STEEL, rough=0.45)
-    st.torus(R, 0.1, (0, 0, 0), hull, segs=128, tsegs=14)
+    st.torus(R, 0.13, (0, 0, 0), hull, segs=128, tsegs=14)
     nmod = 10
     for k in range(nmod):
         a = 2 * math.pi * k / nmod
@@ -1354,7 +1359,7 @@ def build_gen8_orbital():
                rot=(math.pi / 2, 0, a), segs=24)
     st.obj("station", bevel=0.03, parent=ring)
     em = MB()
-    em.torus(R + 0.1, 0.025, (0, 0, 0), mat_emit(TEAL, 1.2, 1.0), segs=128, tsegs=8)
+    em.torus(R + 0.125, 0.03, (0, 0, 0), mat_emit(TEAL, 1.2, 1.0), segs=128, tsegs=8)
     for k in range(nmod):
         a = 2 * math.pi * k / nmod
         rr = R + (0.2 if k % 2 == 0 else 0.15)
@@ -1368,26 +1373,29 @@ def build_gen8_orbital():
     for k in range(4):
         a = 2 * math.pi * (k + 0.5) / 4
         c, s_ = math.cos(a), math.sin(a)
-        sp.box((0.5, 0.04, 0.04), ((R + 0.32) * c, (R + 0.32) * s_, 0), strut, rot=(0, 0, a))
-        for side in (-1, 1):
-            sp.box((0.42, 0.03, 0.36), ((R + 0.42) * c, (R + 0.42) * s_, side * 0.26), panel, rot=(0, 0, a))
+        sp.box((0.62, 0.06, 0.06), ((R + 0.38) * c, (R + 0.38) * s_, 0), strut, rot=(0, 0, a))
+        for side in (-1, 1):  # wings lie in the ring plane, either side of the strut
+            off = side * 0.23
+            sp.box((0.46, 0.36, 0.03), ((R + 0.46) * c - s_ * off, (R + 0.46) * s_ + c * off, 0), panel,
+                   rot=(0, 0, a))
     sp.obj("solar", bevel=0.012, seg=2, parent=ring)
     return None
 
 
 def build_gen9_dyson():
     star = MB()
-    star.sphere(0.95, (0, 0, 0), mat_fresnel_emit([(0.0, "#FFF6D6"), (0.45, AMBER), (1.0, ORANGE)],
-                                                   strength=1.15, glow=1.4, name="star"), segs=64, rings=32)
+    star.sphere(0.95, (0, 0, 0), mat_fresnel_emit([(0.0, "#FFE9AE"), (0.06, AMBER), (0.3, "#FFA54A"),
+                                                    (0.65, ORANGE), (1.0, "#E8502A")],
+                                                   strength=1.0, glow=1.0, name="star"), segs=64, rings=32)
     star.obj("star", bevel=0.0, shadow=False)
     point_light("star_light", (0, 0, 0), 900.0, AMBER, radius=0.95)
     frame = mat_clay(STEEL, rough=0.4, rim=0.3)
     cell = mat_glowclay("#2C3F95", emission=0.25, glow=0.0, rough=0.3, emit_hex=VIOLET)
     orbit = mat_emit(TEAL, 0.7, 0.4)
     rings = [  # radius, inclination, node, count, phase
-        (1.65, 72, 25, 13, 0.0),
-        (1.95, 18, 120, 16, 0.2),
-        (1.8, 48, -55, 14, 0.5),
+        (1.7, 72, 25, 9, 0.0),
+        (2.0, 18, 120, 11, 0.2),
+        (1.85, 48, -55, 10, 0.5),
     ]
     pan, cel, orb = MB(), MB(), MB()
     for (r, inc, node, n, ph) in rings:
@@ -1398,10 +1406,10 @@ def build_gen9_dyson():
             a = 2 * math.pi * (k + ph) / n
             p = Rot @ Vector((r * math.cos(a), r * math.sin(a), 0))
             q = p.normalized().to_track_quat("Z", "Y")
-            pan.prism(ngon_pts(6, 0.2, math.pi / 6), 0.035, p, frame, rot=q)
+            pan.prism(ngon_pts(6, 0.26, math.pi / 6), 0.045, p, frame, rot=q)
             for sgn in (-1, 1):
-                cel.prism(ngon_pts(6, 0.155, math.pi / 6), 0.012,
-                          p + (q.to_matrix() @ Vector((0, 0, sgn * 0.02))), cell, rot=q)
+                cel.prism(ngon_pts(6, 0.205, math.pi / 6), 0.012,
+                          p + (q.to_matrix() @ Vector((0, 0, sgn * 0.025))), cell, rot=q)
     pan.obj("panels", bevel=0.012, seg=2)
     cel.obj("cells", bevel=0.0)
     orb.obj("orbits", bevel=0.0, shadow=False)
@@ -1450,9 +1458,9 @@ def build_citation():
            rot=(math.pi / 2, 0, 0), segs=48)
     sl.obj("seal", bevel=0.02, seg=2, parent=rt)
     st = MB()
-    st.prism(star_pts(5, 0.21, 0.09), 0.06, (sc[0], sc[1] - 0.09, sc[2]), mat_emit("#FFF1C9", 1.2, 1.1),
-             rot=(math.pi / 2, 0, 0))
-    st.obj("seal_star", bevel=0.012, seg=2, parent=rt)
+    st.puff(star_pts(5, 0.23, 0.1), 0.1, (sc[0], sc[1] - 0.08, sc[2]), mat_glowclay("#FFF1C9", emission=0.6, glow=0.8),
+            rot=(math.pi / 2, 0, 0))
+    st.obj("seal_star", bevel=0.0, parent=rt)
     return 2.0, (0.0, 0.2)
 
 
@@ -1461,18 +1469,18 @@ def build_research():
     body = mat_clay(INK, rough=0.5, rim=0.25)
     lid = mat_clay(NAVY, rough=0.45, rim=0.2)
     pinm = mat_clay("#B7BFCD", rough=0.35, metal=0.5, rim=0.2)
-    S = 2.2
+    S = 2.0
     c = MB()
     c.box((S, S, 0.22), (0, 0, chip_z + 0.11), body)
     c.box((S * 0.78, S * 0.78, 0.04), (0, 0, chip_z + 0.24), lid)
     c.obj("chip", bevel=0.05)
     pins = MB()
-    npins = 7
+    npins = 6
     for side in range(4):
         a = side * math.pi / 2
         ca, sa = math.cos(a), math.sin(a)
         for i in range(npins):
-            u = (i - (npins - 1) / 2) * 0.27
+            u = (i - (npins - 1) / 2) * 0.29
             # horizontal part sticking out, vertical foot
             px, py = ca * (S / 2 + 0.1) - sa * u, sa * (S / 2 + 0.1) + ca * u
             pins.box((0.26, 0.1, 0.05), (px, py, chip_z + 0.08), pinm, rot=(0, 0, a))
@@ -1498,41 +1506,59 @@ def build_research():
     tr.obj("traces", bevel=0.0)
     # socket ring + brain
     rg = MB()
-    rg.torus(0.62, 0.035, (0, 0, top + 0.02), mat_emit(VIOLET, 1.2, 1.0), segs=64, tsegs=8, scale=(0.9, 1.15, 1))
+    rg.torus(0.62, 0.035, (0, 0, top + 0.02), mat_emit(VIOLET, 1.2, 1.0), segs=64, tsegs=8, scale=(1.25, 1.35, 1))
     rg.obj("socket_glow", bevel=0.0)
-    br = MB()
-    bm = mat_brain()
-    for sx in (-1, 1):
-        br.sphere(1.0, (sx * 0.29, 0, top + 0.52), bm, scale=(0.36, 0.66, 0.5), segs=64, rings=32)
-    ob = br.obj("brain", bevel=0.0)
-    tex = bpy.data.textures.new("gyri", "MARBLE")
-    tex.marble_type = "SHARP"
-    tex.noise_basis_2 = "SIN"
-    tex.noise_scale = 0.16
-    tex.turbulence = 9.0
-    tex.noise_depth = 3
-    sub = ob.modifiers.new("sub", "SUBSURF")
-    sub.levels = sub.render_levels = 1
-    dsp = ob.modifiers.new("gyri", "DISPLACE")
-    dsp.texture = tex
-    dsp.texture_coords = "OBJECT"
-    dsp.strength = 0.07
-    dsp.mid_level = 0.6
+    _brain((0, 0, top + 0.6))
     return 2.2, (0.0, 0.0)
+
+
+def _brain(center, rx=0.42, ry=0.8, rz=0.6, gap=0.31, tube_r=0.085):
+    """Stylised brain: two glowing core ellipsoids wrapped in wavy violet 'gyri' tubes (sulci glow teal)."""
+    cx, cy, cz = center
+    core = MB()
+    for sx in (-1, 1):
+        core.sphere(1.0, (cx + sx * gap, cy, cz), mat_emit(TEAL, 0.7, 0.6),
+                    scale=(rx * 0.9, ry * 0.84, rz * 0.9), segs=48, rings=24)
+    core.obj("brain_core", bevel=0.0)
+    gyri = mat_clay("#9A84F2", rough=0.38, rim=0.35, coat=0.35)
+    b_lo, b_hi, n_lines = -105.0, 165.0, 20
+    for sx in (-1, 1):
+        for i in range(n_lines):
+            b0 = math.radians(b_lo + i * (b_hi - b_lo) / (n_lines - 1))
+            phase = i * 2.3 + (1.3 if sx > 0 else 0.0)
+            freq = 2.6 + 0.45 * (i % 3)
+            amp = math.radians(9.0 + 2.0 * (i % 2))
+            t0 = 0.0 if i % 3 else 0.04
+            pts = []
+            n = 34
+            for k in range(n):
+                t = t0 + (1 - 2 * t0) * k / (n - 1)
+                yy = (2 * t - 1) * 0.985
+                s = math.sqrt(max(0.0, 1 - yy * yy)) ** 0.8
+                b = b0 + amp * math.sin(2 * math.pi * freq * t + phase)
+                pts.append((cx + sx * (gap + rx * s * math.sin(b)), cy + ry * yy, cz + rz * s * math.cos(b)))
+            tube("gyrus_%d_%d" % (sx > 0, i), pts, tube_r, gyri, res=5, bevel_res=3)
+    caps = MB()  # plug the poles where the gyri converge
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            caps.sphere(1.0, (cx + sx * gap, cy + sy * ry * 0.86, cz), gyri, scale=(rx * 0.42, ry * 0.16, rz * 0.42),
+                        segs=24, rings=12)
+    caps.obj("brain_caps", bevel=0.0)
 
 
 def build_viral():
     rt = root("viral_root", loc=(0, 0, 0), rot=(-CAM_EL * 0.8, 0, CAM_AZ * 0.85))
     sparkle = MB()
-    sparkle.prism(sparkle_pts(1.25, p=2.5), 0.32, (0, 0, 0), mat_glowclay(AMBER, emission=0.55, glow=0.75, rough=0.35),
-                  rot=(math.pi / 2, 0, 0))
-    sparkle.obj("sparkle", bevel=0.12, seg=4, angle=60, parent=rt)
+    sparkle.puff(sparkle_pts(1.25, p=2.4), 0.55, (0, 0, 0),
+                 mat_glowclay(AMBER_CLAY, emission=0.15, glow=0.7, rough=0.35, emit_hex=AMBER),
+                 rot=(math.pi / 2, 0, 0))
+    sparkle.obj("sparkle", bevel=0.0, parent=rt)
     small = MB()
-    small.prism(sparkle_pts(0.48, p=2.5), 0.18, (1.15, 0.1, 1.05), mat_glowclay(TEAL, emission=0.5, glow=0.7, rough=0.35),
-                rot=(math.pi / 2, 0, 0))
-    small.prism(sparkle_pts(0.36, p=2.5), 0.14, (-1.1, 0.1, -0.95), mat_glowclay(VIOLET, emission=0.55, glow=0.7),
-                rot=(math.pi / 2, 0, 0))
-    small.obj("sparkles_small", bevel=0.06, seg=3, angle=60, parent=rt)
+    small.puff(sparkle_pts(0.5, p=2.4), 0.26, (1.15, 0.1, 1.05), mat_glowclay(TEAL, emission=0.25, glow=0.7, rough=0.35),
+               rot=(math.pi / 2, 0, 0))
+    small.puff(sparkle_pts(0.38, p=2.4), 0.2, (-1.1, 0.1, -0.95), mat_glowclay(VIOLET, emission=0.3, glow=0.7),
+               rot=(math.pi / 2, 0, 0))
+    small.obj("sparkles_small", bevel=0.0, parent=rt)
     conf = MB()
     om = mat_glowclay(ORANGE, emission=0.6, glow=0.6)
     tm = mat_glowclay(TEAL, emission=0.5, glow=0.5)
@@ -1569,9 +1595,9 @@ def build_trophy():
                  segs=32, tsegs=12, arc=math.radians(220), start=math.radians(-110), scale=(1.0, 1.25, 1.0))
     hd.obj("handles", bevel=0.0, parent=rt)
     st = MB()
-    st.prism(star_pts(5, 0.3, 0.13), 0.1, (0, -0.79, z0 + 1.52), mat_emit("#FFF1C9", 1.2, 1.0),
-             rot=(math.pi / 2 - 0.12, 0, 0))
-    st.obj("star", bevel=0.02, seg=2, parent=rt)
+    st.puff(star_pts(5, 0.32, 0.15), 0.16, (0, -0.8, z0 + 1.52), mat_glowclay("#FFF1C9", emission=0.6, glow=0.8),
+            rot=(math.pi / 2 - 0.12, 0, 0))
+    st.obj("star", bevel=0.0, parent=rt)
     return 1.9, (0.0, 0.0)
 
 
@@ -1628,10 +1654,15 @@ def main():
     print("[icons] %d rendered in %.1fs" % (len(names), time.time() - t_all))
 
     if "--no-sheet" not in argv:
-        try:
-            subprocess.run(["python", os.path.abspath(__file__), "--sheet", "--out", out_dir], check=True)
-        except Exception as e:  # Pillow lives in the system Python, not Blender's
-            print("contact sheet skipped:", e)
+        # Pillow lives in the system Python, not Blender's bundled one
+        for exe in ("python", "py", "python3"):
+            try:
+                subprocess.run([exe, os.path.abspath(__file__), "--sheet", "--out", out_dir], check=True)
+                break
+            except Exception as e:
+                err = e
+        else:
+            print("contact sheet skipped (run: python build_icons.py --sheet):", err)
 
 
 main()

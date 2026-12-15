@@ -35,6 +35,7 @@ import com.idledatacenter.app.game.Upgrades
 import com.idledatacenter.app.ui.AchievementUi
 import com.idledatacenter.app.ui.Banner
 import com.idledatacenter.app.ui.BannerTone
+import com.idledatacenter.app.ui.Arts
 import com.idledatacenter.app.ui.BoostUi
 import com.idledatacenter.app.ui.DailyUi
 import com.idledatacenter.app.ui.GeneratorUi
@@ -236,7 +237,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (index > state.highestTierEver) {
             state.highestTierEver = index
             val def = Generators.all[index]
-            showBanner(def.icon, "${def.name} online", Story.tierUnlocked[index], BannerTone.STORY, STORY_SECONDS)
+            showBanner(def.icon, "${def.name} online", Story.tierUnlocked[index], BannerTone.STORY, STORY_SECONDS, art = index)
             // Let the ticker talk about the new hardware straight away.
             newsTimer = min(newsTimer, 1.5)
         }
@@ -458,13 +459,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         // queue that would sit over the bottom of the screen for half a minute.
         if (unlocked.size == 1) {
             val def = unlocked.single()
-            showBanner("🏆", def.name, "${def.description} · +1% output", BannerTone.ACHIEVEMENT)
+            showBanner("🏆", def.name, "${def.description} · +1% output", BannerTone.ACHIEVEMENT, art = Arts.TROPHY)
         } else {
             showBanner(
                 "🏆",
                 "${unlocked.size} achievements unlocked",
                 unlocked.joinToString(", ") { it.name } + " · +${unlocked.size}% output",
                 BannerTone.ACHIEVEMENT,
+                art = Arts.TROPHY,
             )
         }
     }
@@ -475,8 +477,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         detail: String,
         tone: BannerTone,
         seconds: Double = BANNER_SECONDS,
+        art: Int? = null,
     ) {
-        val next = Banner(nextBannerId++, icon, title, detail, tone, seconds)
+        val next = Banner(nextBannerId++, icon, title, detail, tone, seconds, art)
         if (banner == null) {
             banner = next
             bannerSecondsLeft = seconds
@@ -632,6 +635,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 id = def.id,
                 name = def.name,
                 icon = if (global) "🧠" else Generators.all[def.generator].icon,
+                art = if (global) Arts.RESEARCH else def.generator,
                 effect = if (global) "All output $times"
                 else "${Generators.all[def.generator].name} output $times",
                 costLabel = num(def.cost),
@@ -690,6 +694,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             GoalUi(
                 slot = slot,
                 icon = GoalBook.icon(goal),
+                art = when (goal.kind) {
+                    GoalKind.OWN -> goal.index
+                    GoalKind.RESEARCH -> Arts.RESEARCH
+                    GoalKind.VIRAL -> Arts.VIRAL
+                    else -> null
+                },
                 text = GoalBook.describe(goal, state.scientific),
                 fraction = book.fraction(goal),
                 progressLabel = when (goal.kind) {

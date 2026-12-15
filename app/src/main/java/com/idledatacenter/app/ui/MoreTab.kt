@@ -109,6 +109,7 @@ fun MoreTab(
                         Text("Credits", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         Text(
                             text = "Idle Data Center is open source under the MIT licence.\n" +
+                                "3D icons modelled and rendered in Blender for this game.\n" +
                                 "Typeface: Space Grotesk by The Space Grotesk Project Authors, " +
                                 "SIL Open Font License 1.1.",
                             color = Palette.TextDim,
@@ -268,7 +269,7 @@ fun MoreTab(
 private fun AchievementRow(achievement: AchievementUi) {
     Panel(borderColor = if (achievement.unlocked) Palette.Amber.copy(alpha = 0.5f) else Palette.Outline) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(if (achievement.unlocked) "🏆" else "🔒", dimmed = !achievement.unlocked, size = 40.dp)
+            IconBadge("🏆", dimmed = !achievement.unlocked, size = 40.dp, art = Arts.TROPHY)
             Column(modifier = Modifier.padding(start = 12.dp)) {
                 Text(
                     text = achievement.name,

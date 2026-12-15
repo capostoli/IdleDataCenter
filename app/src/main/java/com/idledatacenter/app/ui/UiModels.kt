@@ -33,6 +33,8 @@ data class UpgradeUi(
     val id: String,
     val name: String,
     val icon: String,
+    /** Picture number in [Arts]. */
+    val art: Int,
     val effect: String,
     val costLabel: String,
     val affordable: Boolean,
@@ -108,6 +110,8 @@ data class AchievementUi(
 data class GoalUi(
     val slot: Int,
     val icon: String,
+    /** Picture number in [Arts], or null to show [icon]. */
+    val art: Int?,
     val text: String,
     val fraction: Float,
     /** "12 / 25", shown while the goal is in progress. */
@@ -203,6 +207,8 @@ data class Banner(
     val tone: BannerTone,
     /** How long it stays up; tips and story lines need time to read. */
     val seconds: Double,
+    /** Picture number in [Arts] to show instead of [icon]. */
+    val art: Int? = null,
 )
 
 /** A "+1.2K" that floats up from a run bar when it pays out. */

@@ -219,7 +219,14 @@ fun Tag(text: String, color: Color, modifier: Modifier = Modifier) {
 
 /** The round emoji badge used for generators, upgrades and team members. */
 @Composable
-fun IconBadge(icon: String, modifier: Modifier = Modifier, size: Dp = 44.dp, dimmed: Boolean = false) {
+fun IconBadge(
+    icon: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    dimmed: Boolean = false,
+    /** A rendered picture from [Arts] to show instead of [icon]. */
+    art: Int? = null,
+) {
     Box(
         modifier = modifier
             .size(size)
@@ -227,11 +234,15 @@ fun IconBadge(icon: String, modifier: Modifier = Modifier, size: Dp = 44.dp, dim
             .background(Palette.SurfaceHigh),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = icon,
-            fontSize = (size.value * 0.46f).sp,
-            modifier = Modifier.alpha(if (dimmed) 0.35f else 1f),
-        )
+        if (art != null) {
+            ArtImage(art, size * 0.92f, dimmed = dimmed)
+        } else {
+            Text(
+                text = icon,
+                fontSize = (size.value * 0.46f).sp,
+                modifier = Modifier.alpha(if (dimmed) 0.35f else 1f),
+            )
+        }
     }
 }
 
