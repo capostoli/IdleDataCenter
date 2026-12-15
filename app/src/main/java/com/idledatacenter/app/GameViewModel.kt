@@ -38,6 +38,8 @@ import com.idledatacenter.app.ui.BannerTone
 import com.idledatacenter.app.ui.Arts
 import com.idledatacenter.app.ui.BoostUi
 import com.idledatacenter.app.ui.DailyUi
+import com.idledatacenter.app.ui.EndingUi
+import com.idledatacenter.app.ui.FinalProjectUi
 import com.idledatacenter.app.ui.GeneratorUi
 import com.idledatacenter.app.ui.GoalUi
 import com.idledatacenter.app.ui.LabBonusUi
@@ -102,6 +104,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     var banner: Banner? by mutableStateOf(null)
+        private set
+
+    /** The ending screen, while it is open. */
+    var ending: EndingUi? by mutableStateOf(null)
         private set
 
     /** Today's daily grant, while it waits to be collected. */
@@ -335,6 +341,54 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         offlineReport = null
     }
 
+    /** Spends the parameters on the Superintelligence project: the end of this paradigm. */
+    fun trainSuperintelligence() {
+        if (!engine.finishFinalProject()) return
+        play(Sfx.PRESTIGE)
+        buzz(Haptic.SHIP)
+        ending = EndingUi(
+            stats = listOf(
+                StatRow("Time played", Fmt.duration(state.playSeconds)),
+                StatRow("Parameters collected", num(state.lifetimeEarnings)),
+                StatRow("Models shipped", state.prestiges.toString()),
+                StatRow("Citations earned", num(state.citationsClaimed + engine.pendingCitations())),
+                StatRow("Viral moments caught", state.eventsCaught.toString()),
+            ),
+            insights = engine.pendingInsights(),
+            citationBoostAfterLabel = citationBoostLabel(state.insights + engine.pendingInsights()),
+        )
+        checkAchievements()
+        persist()
+        refresh()
+    }
+
+    fun dismissEnding() {
+        ending = null
+    }
+
+    /** Starts over in a new paradigm, for insights. */
+    fun shiftParadigm() {
+        val gained = engine.paradigmShift()
+        if (gained == 0) return
+        ending = null
+        popups.forEach { it.value = emptyList() }
+        play(Sfx.PRESTIGE)
+        buzz(Haptic.SHIP)
+        showBanner(
+            "🌌",
+            "Paradigm ${roman(state.paradigms + 1)}",
+            "+$gained insight${if (gained == 1) "" else "s"}: every ship now earns ${citationBoostLabel(state.insights)} more citations.",
+            BannerTone.STORY,
+            STORY_SECONDS,
+        )
+        checkAchievements()
+        persist()
+        refresh()
+    }
+
+    private fun citationBoostLabel(insights: Int): String =
+        Fmt.percent(engine.citationGainMultiplier(insights) - 1.0)
+
     fun claimDaily() {
         val paid = Daily.claim(engine, today()) ?: run {
             daily = null
@@ -560,6 +614,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun num(value: Double): String = Fmt.number(value, state.scientific)
 
+    private fun roman(n: Int): String {
+        val numerals = listOf(10 to "X", 9 to "IX", 5 to "V", 4 to "IV", 1 to "I")
+        var rest = n
+        val out = StringBuilder()
+        for ((value, letters) in numerals) while (rest >= value) { out.append(letters); rest -= value }
+        return out.toString()
+    }
+
     private fun buildUi(): UiState {
         val gens = state.generators
         val highestOwned = gens.indexOfLast { it.owned > 0 }
@@ -653,13 +715,20 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             pendingLabel = num(pending),
             bonusAfterLabel = Fmt.percent((state.citations + pending) * Balance.CITATION_BONUS),
             canShip = pending >= 1.0,
-            lifetimeLabel = num(state.lifetimeEarnings),
-            nextInLabel = num(max(nextAt - state.lifetimeEarnings, 0.0)),
+            lifetimeTitle = if (state.paradigms > 0) "Parameters this paradigm" else "Lifetime parameters",
+            lifetimeLabel = num(state.paradigmEarnings),
+            nextInLabel = num(max(nextAt - state.paradigmEarnings, 0.0)),
             progress = if (nextAt <= currentAt) 0f
-            else ((state.lifetimeEarnings - currentAt) / (nextAt - currentAt)).toFloat().coerceIn(0f, 1f),
+            else ((state.paradigmEarnings - currentAt) / (nextAt - currentAt)).toFloat().coerceIn(0f, 1f),
             modelsShipped = state.prestiges,
             multiplierLabel = multiplierLabel(shipMultiplier),
             recommended = shipMultiplier >= RECOMMENDED_SHIP_MULTIPLIER,
+            insightsLabel = if (state.insights > 0) {
+                "Paradigm ${roman(state.paradigms + 1)} · ${state.insights} insight${if (state.insights == 1) "" else "s"}: " +
+                    "every ship earns ${citationBoostLabel(state.insights)} more citations."
+            } else {
+                null
+            },
         )
 
         val achievementRows = Achievements.all.map {
@@ -721,6 +790,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             StatRow("Runs started by hand", num(state.taps.toDouble())),
             StatRow("Models shipped", state.prestiges.toString()),
             StatRow("Citations", num(state.citations)),
+            StatRow("Paradigm", roman(state.paradigms + 1)),
+            StatRow("Insights", state.insights.toString()),
             StatRow("Viral moments caught", state.eventsCaught.toString()),
             StatRow("Goals completed", state.goalsCompleted.toString()),
             StatRow("Research this run", "${state.upgrades.size} / ${Upgrades.all.size}"),
@@ -779,6 +850,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             researchBadge = researchBadge,
             teamBadge = teamBadge,
             releaseBadge = shipMultiplier >= RECOMMENDED_SHIP_MULTIPLIER || perkBadge,
+            finalProject = if (engine.finalProjectUnlocked()) {
+                FinalProjectUi(
+                    costLabel = num(Balance.FINAL_PROJECT_COST),
+                    fraction = (state.params / Balance.FINAL_PROJECT_COST).toFloat().coerceIn(0f, 1f),
+                    affordable = engine.canFinishFinalProject(),
+                    done = state.finalDone,
+                    insights = engine.pendingInsights(),
+                    citationBoostAfterLabel = citationBoostLabel(state.insights + engine.pendingInsights()),
+                )
+            } else {
+                null
+            },
+            eraLabel = ERAS[state.generators.indexOfLast { it.owned > 0 }.coerceAtLeast(0)],
         )
     }
 
@@ -808,6 +892,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         const val CONTINUOUS_CYCLE_SECONDS = 0.3
         const val HINT_UNTIL_EARNED = 6.0
         const val TIP_SECONDS = 6.0
+        /** Era names by the biggest compute this lab owns. */
+        val ERAS = listOf(
+            "Garage era", "Garage era", "Startup era", "Startup era", "Hyperscaler era",
+            "Hyperscaler era", "Megaproject era", "Megaproject era", "Stellar era", "Stellar era",
+        )
         /** The daily grant waits until the player has found their feet. */
         const val DAILY_AFTER_EARNED = 1_000.0
         const val OFFLINE_BREAKDOWN_ROWS = 3

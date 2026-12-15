@@ -77,6 +77,8 @@ fun LabTab(
     onRun: (Int) -> Unit,
     onBuy: (Int) -> Unit,
     onClaimGoal: (Int) -> Unit,
+    onTrainFinal: () -> Unit = {},
+    onShiftParadigm: () -> Unit = {},
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -96,6 +98,10 @@ fun LabTab(
                 onRun = onRun,
                 onBuy = onBuy,
             )
+        }
+
+        ui.finalProject?.let { project ->
+            item(key = "final") { FinalProjectCard(project, onTrainFinal, onShiftParadigm) }
         }
 
         ui.labBonus?.let { bonus ->
@@ -472,6 +478,59 @@ private fun GoalRow(goal: GoalUi, onClaim: (Int) -> Unit) {
 }
 
 /** Owning N of every kind of compute doubles all output; this shows how close the lab is. */
+/** The last thing to build: finishing it ends this paradigm. */
+@Composable
+private fun FinalProjectCard(project: FinalProjectUi, onTrain: () -> Unit, onShift: () -> Unit) {
+    Panel(borderColor = Palette.Violet.copy(alpha = if (project.affordable || project.done) 0.9f else 0.45f)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ArtImage(Arts.RESEARCH, 64.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "FINAL PROJECT",
+                    color = Palette.Violet,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 1.6.sp,
+                )
+                Text("Superintelligence", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(
+                    text = if (project.done) {
+                        "Trained. Begin a new paradigm whenever you are ready."
+                    } else {
+                        "One last training run, on everything you have built."
+                    },
+                    color = Palette.TextDim,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (project.done) {
+            ActionButton(
+                title = "Begin a new paradigm",
+                detail = "+${project.insights} 💡",
+                enabled = true,
+                accent = Palette.Violet,
+                onClick = onShift,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            ThinBar(fraction = project.fraction, color = Palette.Violet)
+            Spacer(Modifier.height(8.dp))
+            ActionButton(
+                title = "Train it",
+                detail = project.costLabel,
+                enabled = project.affordable,
+                accent = Palette.Violet,
+                onClick = onTrain,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
 @Composable
 private fun LabBonusCard(bonus: LabBonusUi) {
     Panel(borderColor = Palette.Violet.copy(alpha = 0.35f)) {

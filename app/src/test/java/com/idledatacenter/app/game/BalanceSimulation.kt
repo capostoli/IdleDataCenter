@@ -18,6 +18,14 @@ class BalanceSimulation(
     val engine = GameEngine(state, Random(7))
     var time = 0.0
         private set
+
+    /** Play time across every run. */
+    var totalTime = 0.0
+        private set
+
+    /** Total play time when the Superintelligence project was finished, if it was. */
+    var finishedAt: Double? = null
+        private set
     val log = ArrayList<String>()
 
     private val seen = HashSet<String>()
@@ -126,6 +134,7 @@ class BalanceSimulation(
             }
             if ((time / VIRAL_EVERY_SECONDS).toInt() != ((time + step) / VIRAL_EVERY_SECONDS).toInt()) state.eventsCaught++
             time += step
+            totalTime += step
             decideTimer += step
             if (decideTimer >= 0.5) {
                 decideTimer = 0.0
@@ -136,6 +145,11 @@ class BalanceSimulation(
     }
 
     private fun decide() {
+        if (engine.finishFinalProject()) {
+            finishedAt = totalTime
+            log += "${Fmt.duration(time).padStart(8)}  SUPERINTELLIGENCE trained (total play ${Fmt.duration(totalTime)})"
+            return
+        }
         if (claimGoals) {
             for (slot in state.goals.indices.reversed()) {
                 val reward = engine.claimGoal(slot)
@@ -164,8 +178,8 @@ class BalanceSimulation(
         }
         val pending = engine.pendingCitations()
         if (pending >= 1) note("cite1", "first citation available")
-        val bonusNow = Balance.CITATION_BONUS * state.citations
-        val bonusAfter = Balance.CITATION_BONUS * (state.citations + pending)
+        val bonusNow = engine.citationValue() * state.citations
+        val bonusAfter = engine.citationValue() * (state.citations + pending)
         val gainRatio = (1 + bonusAfter) / (1 + bonusNow)
         if (gainRatio >= 1.5) note("cite50", "shipping now would be worth ×1.5 (${pending.toInt()} citations)")
         if (gainRatio >= 2.0) note("cite100", "shipping now would be worth ×2 (${pending.toInt()} citations)")
@@ -176,11 +190,19 @@ class BalanceSimulation(
         }
     }
 
+    fun shiftParadigm(): Int {
+        val gained = engine.paradigmShift()
+        seen.clear()
+        log += "${Fmt.duration(time).padStart(8)}  PARADIGM SHIFT for $gained insights"
+        time = 0.0
+        return gained
+    }
+
     fun ship(): Double {
         val gained = engine.prestige()
         seen.clear()
         log += "${Fmt.duration(time).padStart(8)}  SHIPPED for ${gained.toInt()} citations " +
-            "(total ${state.citations.toInt()})"
+            "(total ${state.citations.toInt()}, play so far ${Fmt.duration(totalTime)})"
         if (buyPerks) {
             // Cheapest first, which is roughly what a player does with a new currency.
             while (true) {

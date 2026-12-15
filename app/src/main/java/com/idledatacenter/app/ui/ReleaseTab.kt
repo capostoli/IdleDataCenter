@@ -70,6 +70,10 @@ fun ReleaseTab(ui: UiState, onShip: () -> Unit, onBuyPerk: (String) -> Unit) {
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                 )
+                prestige.insightsLabel?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text(it, color = Palette.Violet, fontSize = 13.sp, lineHeight = 18.sp)
+                }
             }
         }
 
@@ -82,7 +86,7 @@ fun ReleaseTab(ui: UiState, onShip: () -> Unit, onBuyPerk: (String) -> Unit) {
                     prestige.multiplierLabel,
                     if (prestige.recommended) Palette.Teal else Palette.Text,
                 )
-                FactRow("Lifetime parameters", prestige.lifetimeLabel, Palette.Text)
+                FactRow(prestige.lifetimeTitle, prestige.lifetimeLabel, Palette.Text)
                 FactRow("Models shipped", prestige.modelsShipped.toString(), Palette.Text)
                 Spacer(Modifier.height(10.dp))
                 ThinBar(

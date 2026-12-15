@@ -55,6 +55,7 @@ class PerksTest {
         s.generators[0].automated = true
         s.generators[3].owned = 5
         s.lifetimeEarnings = 1e15
+        s.paradigmEarnings = 1e15
         s.citationsClaimed = 0.0
         assertTrue(engine.prestige() > 0.0)
         assertEquals(10, s.generators[0].owned)

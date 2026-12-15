@@ -100,6 +100,7 @@ private const val MAX_FRAME_SECONDS = 0.25
 fun GameScreen(viewModel: GameViewModel) {
     val ui = viewModel.ui
     var tab by rememberSaveable { mutableStateOf(Tab.LAB) }
+    var confirmingShift by remember { mutableStateOf(false) }
     val tabStates = rememberSaveableStateHolder()
 
     // Strong haptics for big moments; taps already give their own light tick.
@@ -166,6 +167,8 @@ fun GameScreen(viewModel: GameViewModel) {
                             onRun = viewModel::tapGenerator,
                             onBuy = viewModel::buyGenerator,
                             onClaimGoal = viewModel::claimGoal,
+                            onTrainFinal = viewModel::trainSuperintelligence,
+                            onShiftParadigm = { confirmingShift = true },
                         )
                         Tab.RESEARCH -> ResearchTab(ui, onBuy = viewModel::buyUpgrade)
                         Tab.TEAM -> TeamTab(ui, onHire = viewModel::hireManager)
@@ -212,6 +215,39 @@ fun GameScreen(viewModel: GameViewModel) {
         }
         viewModel.daily?.let { daily ->
             DailyDialog(daily, onCollect = viewModel::claimDaily)
+        }
+        viewModel.ending?.let { ending ->
+            EndingDialog(
+                ending,
+                onShift = { confirmingShift = true },
+                onKeepPlaying = viewModel::dismissEnding,
+            )
+        }
+        val project = ui.finalProject
+        if (confirmingShift && project != null) {
+            AlertDialog(
+                onDismissRequest = { confirmingShift = false },
+                containerColor = Palette.SurfaceHigh,
+                titleContentColor = Palette.Text,
+                textContentColor = Palette.Text,
+                title = { Text("Begin a new paradigm?") },
+                text = {
+                    Text(
+                        "Your lab, citations and perks start over. You keep achievements, stats and " +
+                            "insights, and gain ${project.insights} more: every model you ship will earn " +
+                            "${project.citationBoostAfterLabel} more citations.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmingShift = false
+                        viewModel.shiftParadigm()
+                    }) { Text("Begin", color = Palette.Violet, fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmingShift = false }) { Text("Not yet", color = Palette.TextDim) }
+                },
+            )
         }
     }
 }
@@ -273,6 +309,52 @@ private fun OfflineDialog(report: OfflineReport, onDismiss: () -> Unit) {
             TextButton(onClick = onDismiss) {
                 Text(if (report.earnedLabel == null) "Got it" else "Nice", color = Palette.Teal, fontWeight = FontWeight.Bold)
             }
+        },
+    )
+}
+
+@Composable
+private fun EndingDialog(ending: EndingUi, onShift: () -> Unit, onKeepPlaying: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onKeepPlaying,
+        containerColor = Palette.SurfaceHigh,
+        titleContentColor = Palette.Text,
+        textContentColor = Palette.Text,
+        icon = { ArtImage(Arts.RESEARCH, 88.dp) },
+        title = { Text("Superintelligence") },
+        text = {
+            Column {
+                Text(
+                    text = "It started on a gaming laptop. Now a swarm around the sun trains a mind " +
+                        "that has read every paper you shipped. Its first suggestion: start again, " +
+                        "but think about the problem differently.",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                )
+                Spacer(Modifier.height(12.dp))
+                for (row in ending.stats) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        Text(row.label, color = Palette.TextDim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(row.value, color = Palette.Text, fontSize = 13.sp, style = MaterialTheme.typography.bodyMedium.tabular())
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "A new paradigm gives you ${ending.insights} insight${if (ending.insights == 1) "" else "s"}: " +
+                        "every model you ship will earn ${ending.citationBoostAfterLabel} more citations.",
+                    color = Palette.Violet,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onShift) {
+                Text("New paradigm", color = Palette.Violet, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onKeepPlaying) { Text("Keep playing", color = Palette.TextDim) }
         },
     )
 }
@@ -362,8 +444,9 @@ private fun Header(ui: UiState, headline: String, showBuyMode: Boolean, onCycleB
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "PARAMETERS",
+                text = "PARAMETERS · ${ui.eraLabel.uppercase()}",
                 color = Palette.TextDim,
+                maxLines = 1,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 1.6.sp,

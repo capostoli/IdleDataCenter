@@ -78,6 +78,7 @@ class GoalsTest {
     fun `shipping a model draws a fresh set of goals`() {
         val engine = newEngine()
         engine.state.lifetimeEarnings = 1e12
+        engine.state.paradigmEarnings = 1e12
         engine.state.goalsCompleted = 5
         engine.prestige()
         assertEquals(3, engine.state.goals.size)
@@ -131,6 +132,7 @@ class GoalsTest {
         assertEquals(0.2f, laptops.progress(state), 1e-6f)
         val big = Achievements.all.first { it.id == "earn_1e12" }
         state.lifetimeEarnings = 1e6
+        state.paradigmEarnings = 1e6
         assertEquals(0.5f, big.progress(state), 0.01f)
     }
 }

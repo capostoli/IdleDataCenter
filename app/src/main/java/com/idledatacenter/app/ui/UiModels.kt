@@ -59,6 +59,8 @@ data class PrestigeUi(
     val pendingLabel: String,
     val bonusAfterLabel: String,
     val canShip: Boolean,
+    /** What [lifetimeLabel] counts: after a paradigm shift, only this paradigm earns citations. */
+    val lifetimeTitle: String,
     val lifetimeLabel: String,
     /** Parameters still to collect before one more citation becomes claimable. */
     val nextInLabel: String,
@@ -68,6 +70,8 @@ data class PrestigeUi(
     val multiplierLabel: String,
     /** Shipping now would at least double output. */
     val recommended: Boolean,
+    /** "12 insights: every ship earns +60% citations", or null before the first paradigm shift. */
+    val insightsLabel: String?,
 )
 
 /** A permanent perk in the Release tab, bought with citations. */
@@ -172,6 +176,31 @@ data class UiState(
     val researchBadge: Boolean,
     val teamBadge: Boolean,
     val releaseBadge: Boolean,
+    /** The last project, once a Dyson Swarm is built. */
+    val finalProject: FinalProjectUi?,
+    /** "Garage era": how far along this lab is. */
+    val eraLabel: String,
+)
+
+/** The Superintelligence project that ends a paradigm. */
+@Immutable
+data class FinalProjectUi(
+    val costLabel: String,
+    val fraction: Float,
+    val affordable: Boolean,
+    val done: Boolean,
+    /** Insights a paradigm shift would give now. */
+    val insights: Int,
+    /** "+90%": extra citations from every ship after the shift. */
+    val citationBoostAfterLabel: String,
+)
+
+/** The ending screen, shown once the Superintelligence project is finished. */
+@Immutable
+data class EndingUi(
+    val stats: List<StatRow>,
+    val insights: Int,
+    val citationBoostAfterLabel: String,
 )
 
 /** Shown once when the player comes back after being away. */

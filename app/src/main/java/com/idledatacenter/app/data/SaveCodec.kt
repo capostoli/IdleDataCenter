@@ -55,6 +55,10 @@ object SaveCodec {
         root.put("highestTierEver", state.highestTierEver)
         root.put("tipsShown", JSONArray(state.tipsShown.toList()))
 
+        root.put("insights", state.insights)
+        root.put("paradigms", state.paradigms)
+        root.put("finalDone", state.finalDone)
+        root.put("paradigmEarnings", finite(state.paradigmEarnings))
         root.put("lastDailyDay", state.lastDailyDay)
         root.put("dailyStreak", state.dailyStreak)
         root.put("taps", state.taps)
@@ -140,6 +144,12 @@ object SaveCodec {
             for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotEmpty() }?.let(state.tipsShown::add)
         }
 
+        state.insights = root.optInt("insights", 0).coerceAtLeast(0)
+        state.paradigms = root.optInt("paradigms", 0).coerceAtLeast(0)
+        state.finalDone = root.optBoolean("finalDone", false)
+        // Saves from before paradigms: everything so far was the first paradigm.
+        state.paradigmEarnings = root.optDouble("paradigmEarnings", state.lifetimeEarnings).sane()
+            .coerceIn(0.0, state.lifetimeEarnings)
         state.lastDailyDay = root.optLong("lastDailyDay", GameState.NEVER)
         state.dailyStreak = root.optInt("dailyStreak", 0).coerceIn(0, 7)
         state.taps = root.optLong("taps", 0L).coerceAtLeast(0L)

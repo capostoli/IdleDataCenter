@@ -4,6 +4,7 @@ import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.pow
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /** What the player got for tapping a viral moment. */
@@ -42,7 +43,13 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
 
     // ---------------------------------------------------------------- multipliers
 
-    fun citationMultiplier(): Double = 1.0 + Balance.CITATION_BONUS * state.citations
+    fun citationMultiplier(): Double = 1.0 + citationValue() * state.citations
+
+    /** Output each citation adds. */
+    fun citationValue(): Double = Balance.CITATION_BONUS
+
+    /** Shipping earns this many times the citations: 1 at first, more with every insight. */
+    fun citationGainMultiplier(insights: Int = state.insights): Double = 1.0 + Balance.INSIGHT_BONUS * insights
 
     fun achievementMultiplier(): Double = 1.0 + Balance.ACHIEVEMENT_BONUS * state.achievements.size
 
@@ -180,6 +187,7 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
         state.params += amount
         state.runEarnings += amount
         state.lifetimeEarnings += amount
+        state.paradigmEarnings += amount
     }
 
     /** Hands out parameters directly, counted like any other earnings. */
@@ -342,29 +350,34 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
 
     // ---------------------------------------------------------------- prestige
 
-    fun citationsForLifetime(lifetime: Double): Double =
-        floor(Balance.CITATION_SCALE * (max(lifetime, 0.0) / Balance.CITATION_BASE).pow(Balance.CITATION_POWER) + 1e-9)
+    fun citationsForLifetime(lifetime: Double): Double = floor(
+        citationGainMultiplier() * Balance.CITATION_SCALE *
+            (max(lifetime, 0.0) / Balance.CITATION_BASE).pow(Balance.CITATION_POWER) + 1e-9,
+    )
 
     /** Lifetime parameters at which [citations] in total have been earned. */
-    fun lifetimeForCitations(citations: Double): Double =
-        Balance.CITATION_BASE * (citations / Balance.CITATION_SCALE).pow(1.0 / Balance.CITATION_POWER)
+    fun lifetimeForCitations(citations: Double): Double = Balance.CITATION_BASE *
+        (citations / (citationGainMultiplier() * Balance.CITATION_SCALE)).pow(1.0 / Balance.CITATION_POWER)
 
     /** Citations the player would gain by shipping the model right now. */
     fun pendingCitations(): Double =
-        max(0.0, citationsForLifetime(state.lifetimeEarnings) - state.citationsClaimed)
+        max(0.0, citationsForLifetime(paradigmEarnings()) - state.citationsClaimed)
+
+    /** Parameters collected in this paradigm, which is what citations are earned from. */
+    private fun paradigmEarnings(): Double = state.paradigmEarnings
 
     /** How many times larger all output would be after shipping now. 1.0 = no gain. */
     fun shipMultiplier(): Double {
         val now = citationMultiplier()
-        val after = 1.0 + Balance.CITATION_BONUS * (state.citations + pendingCitations())
+        val after = 1.0 + citationValue() * (state.citations + pendingCitations())
         return after / now
     }
 
-    /** Lifetime parameters needed before one more citation becomes available. */
+    /** Parameters this paradigm needs before one more citation becomes available. */
     fun lifetimeForNextCitation(): Double =
         lifetimeForCitations(state.citationsClaimed + pendingCitations() + 1.0)
 
-    /** Lifetime parameters at which the current pending count was reached. */
+    /** Parameters this paradigm had when the current pending count was reached. */
     fun lifetimeForCurrentCitation(): Double =
         lifetimeForCitations(state.citationsClaimed + pendingCitations())
 
@@ -375,10 +388,56 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
         state.citations += gained
         state.citationsClaimed += gained
         state.prestiges++
+        resetLab(keepTeam = perkLevel(Perks.RETENTION) > 0)
+        return gained
+    }
 
+    // ---------------------------------------------------------------- the end of a paradigm
+
+    /** The Superintelligence project appears once a Dyson Swarm is built. */
+    fun finalProjectUnlocked(): Boolean = state.finalDone || state.generators.last().owned > 0
+
+    fun canFinishFinalProject(): Boolean =
+        finalProjectUnlocked() && !state.finalDone && state.params >= Balance.FINAL_PROJECT_COST
+
+    /** Spends the parameters and trains the superintelligence. */
+    fun finishFinalProject(): Boolean {
+        if (!canFinishFinalProject()) return false
+        state.params -= Balance.FINAL_PROJECT_COST
+        state.finalDone = true
+        return true
+    }
+
+    /** Insights a paradigm shift would give now, at least one. */
+    fun pendingInsights(): Int {
+        val claimed = state.citationsClaimed + pendingCitations()
+        return max(1, sqrt(claimed / Balance.INSIGHT_CITATIONS).toInt())
+    }
+
+    /**
+     * Starts the game over in a new paradigm: lab, citations and perks are wiped, insights are
+     * gained. Achievements, statistics and settings stay. Returns insights gained, or 0 if the
+     * Superintelligence project is not finished.
+     */
+    fun paradigmShift(): Int {
+        if (!state.finalDone) return 0
+        val gained = pendingInsights()
+        state.insights += gained
+        state.paradigms++
+        state.finalDone = false
+        state.citations = 0.0
+        state.citationsClaimed = 0.0
+        state.citationsSpent = 0.0
+        state.perks.clear()
+        state.paradigmEarnings = 0.0
+        resetLab(keepTeam = false)
+        return gained
+    }
+
+    /** Back to one laptop: what shipping and a paradigm shift have in common. */
+    private fun resetLab(keepTeam: Boolean) {
         state.params = 0.0
         state.runEarnings = 0.0
-        val keepTeam = perkLevel(Perks.RETENTION) > 0
         for (gen in state.generators) {
             gen.owned = 0
             gen.progress = 0.0
@@ -393,7 +452,6 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
         state.boost = null
         state.boostRemaining = 0.0
         goals.reset()
-        return gained
     }
 
     // ---------------------------------------------------------------- perks

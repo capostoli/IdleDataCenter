@@ -88,6 +88,8 @@ object News {
         Headline("Sunsets now slightly dimmer, slightly smarter", minTier = 9),
         Headline("Model proposes training a bigger model; nobody is surprised", minTier = 9),
         Headline("Neighbouring stars request a quote", minTier = 9),
+        Headline("Lab asks the Dyson Swarm what it wants to be when it grows up", minTier = 9),
+        Headline("Philosophers schedule emergency seminar on 'what comes after compute'", minTier = 9),
 
         // After shipping.
         Headline("Your paper cited by a paper that cites your paper", minShipped = 1),

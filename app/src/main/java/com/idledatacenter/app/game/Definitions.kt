@@ -200,6 +200,11 @@ object Achievements {
         AchievementDef("goal_10", "Goal Getter", "Complete 10 goals", 10.0) { it.goalsCompleted.toDouble() },
         AchievementDef("goal_50", "OKRs Exceeded", "Complete 50 goals", 50.0) { it.goalsCompleted.toDouble() },
 
+        AchievementDef("final", "Superintelligence", "Finish the Superintelligence project", 1.0) {
+            if (it.finalDone || it.paradigms > 0) 1.0 else 0.0
+        },
+        AchievementDef("paradigm", "Paradigm Shift", "Begin a new paradigm", 1.0) { it.paradigms.toDouble() },
+
         def("all_25", "Vertical Integration", "Own 25 of every kind of compute", everyGenerator(25)),
         def("all_100", "Compute Overhang", "Own 100 of every kind of compute", everyGenerator(100)),
 
@@ -226,6 +231,12 @@ object Story {
 object Balance {
     /** Each citation adds this much to all output. */
     const val CITATION_BONUS = 0.02
+    /** Price of the Superintelligence project, the end of a paradigm. */
+    const val FINAL_PROJECT_COST = 1e24
+    /** Insights from a paradigm shift: the square root of (citations claimed / this), at least 1. */
+    const val INSIGHT_CITATIONS = 1000.0
+    /** Each insight makes shipping earn this share more citations (0.05: +5% each). */
+    const val INSIGHT_BONUS = 0.05
     /** Each achievement adds this much to all output. */
     const val ACHIEVEMENT_BONUS = 0.01
     /**

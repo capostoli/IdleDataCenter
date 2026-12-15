@@ -55,6 +55,19 @@ class GameState {
     /** Step of the daily ladder collected on [lastDailyDay], 1..7. */
     var dailyStreak = 0
 
+    /** Insights from past paradigms: each makes every citation worth more. Never reset. */
+    var insights = 0
+    /** Paradigm shifts so far. */
+    var paradigms = 0
+    /** The Superintelligence project is finished in this paradigm. */
+    var finalDone = false
+    /**
+     * Parameters collected in this paradigm, which citations are earned from. Kept apart from
+     * [lifetimeEarnings] rather than as a difference: after an ending lifetime is so large that
+     * a new paradigm's early earnings would vanish in the subtraction.
+     */
+    var paradigmEarnings = 0.0
+
     var taps = 0L
     var runsCompleted = 0.0
     var prestiges = 0

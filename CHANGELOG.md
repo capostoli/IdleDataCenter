@@ -113,3 +113,19 @@ emulator before it was committed.
     achievements, story banners and the viral-moment bubble. Locked items show a greyed copy.
     The 14 pictures add 190 KB to the app as WebP.
 34. **Viral bubble restyled** to a dark violet disc so the gold star reads against it.
+
+## Round 7: an ending, and a reason to start again
+
+35. **The Superintelligence project.** Owning a Dyson Swarm reveals a final project on the Lab
+    tab. Finishing it (1 septillion parameters) shows an ending with your story so far.
+36. **Paradigm Shift, a second prestige layer.** After the ending you can start over from a
+    single laptop, losing citations and perks, for insights: each one makes every later ship
+    earn 5% more citations, forever. Simulated: about 7 hours of active play to the first
+    ending, under 3 for the second.
+37. **Eras.** The header names your lab's era (Garage, Startup, Hyperscaler, Megaproject,
+    Stellar) from the biggest compute you own, so each run has a visible arc.
+38. **Fixed: a precision bug waiting for the second paradigm.** Citations were going to be
+    counted as lifetime minus a starting point; at 1e25 lifetime parameters a new paradigm's
+    early earnings vanish in that subtraction. Each paradigm now keeps its own count.
+39. Two achievements (37 in total), two late-game headlines, and the Release tab shows this
+    paradigm's parameters and your insights.

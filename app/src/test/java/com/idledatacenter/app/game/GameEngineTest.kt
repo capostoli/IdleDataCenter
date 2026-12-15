@@ -308,6 +308,7 @@ class GameEngineTest {
     fun `no citations are available early on`() {
         val engine = newEngine()
         engine.state.lifetimeEarnings = 1e3
+        engine.state.paradigmEarnings = 1e3
         assertEquals(0.0, engine.pendingCitations(), 0.0)
         assertEquals(0.0, engine.prestige(), 0.0)
         assertEquals(0, engine.state.prestiges)
@@ -332,6 +333,7 @@ class GameEngineTest {
         val engine = newEngine()
         val state = engine.state
         state.lifetimeEarnings = 1e10
+        state.paradigmEarnings = 1e10
         state.runEarnings = 1e10
         state.params = 5e9
         state.generators[0].owned = 300
@@ -364,13 +366,15 @@ class GameEngineTest {
     fun `only newly earned citations are claimable on the next release`() {
         val engine = newEngine()
         engine.state.lifetimeEarnings = 1e10
+        engine.state.paradigmEarnings = 1e10
         engine.prestige()
         engine.state.lifetimeEarnings = 1.6e11
+        engine.state.paradigmEarnings = 1.6e11
         assertEquals(51.0, engine.pendingCitations(), 0.0)
         // 51 more on top of 51 owned: (1 + 2.04) / (1 + 1.02)
         assertEquals(3.04 / 2.02, engine.shipMultiplier(), 1e-9)
-        assertTrue(engine.lifetimeForNextCitation() > engine.state.lifetimeEarnings)
-        assertTrue(engine.lifetimeForCurrentCitation() <= engine.state.lifetimeEarnings)
+        assertTrue(engine.lifetimeForNextCitation() > engine.state.paradigmEarnings)
+        assertTrue(engine.lifetimeForCurrentCitation() <= engine.state.paradigmEarnings)
     }
 
     // ------------------------------------------------------------ achievements
