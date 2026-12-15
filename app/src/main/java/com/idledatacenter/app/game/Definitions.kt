@@ -246,6 +246,8 @@ object Balance {
     /** A compute grant pays out this many seconds of the whole lab's output. */
     const val GRANT_SECONDS = 90.0
     const val GRANT_MINIMUM = 25.0
+    /** Chance a viral moment is a rare one: a free team member or a free piece of research. */
+    const val SPECIAL_EVENT_CHANCE = 0.2
 
     /** How many goals are on offer at once. */
     const val GOAL_SLOTS = 3

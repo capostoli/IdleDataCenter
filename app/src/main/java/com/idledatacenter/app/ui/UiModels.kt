@@ -174,8 +174,21 @@ data class UiState(
 @Immutable
 data class OfflineReport(
     val awayLabel: String,
-    val earnedLabel: String,
+    /** Null when nothing was earned: the lab had no team. */
+    val earnedLabel: String?,
     val capped: Boolean,
+    /** "Gaming Laptop" to "+1.2K", biggest earners first. */
+    val breakdown: List<StatRow>,
+    val capLabel: String,
+)
+
+/** Today's step on the daily grant ladder. */
+@Immutable
+data class DailyUi(
+    /** 1..7. */
+    val day: Int,
+    val rewardLabel: String,
+    val hype: Boolean,
 )
 
 enum class BannerTone { ACHIEVEMENT, BONUS, RELEASE, TIP, STORY }

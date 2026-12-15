@@ -18,6 +18,9 @@ import com.idledatacenter.app.data.SaveRepository
 import com.idledatacenter.app.game.Achievements
 import com.idledatacenter.app.game.Balance
 import com.idledatacenter.app.game.BuyMode
+import com.idledatacenter.app.data.SaveCodec
+import com.idledatacenter.app.game.BoostType
+import com.idledatacenter.app.game.Daily
 import com.idledatacenter.app.game.Fmt
 import com.idledatacenter.app.game.GameEngine
 import com.idledatacenter.app.game.GameState
@@ -33,6 +36,7 @@ import com.idledatacenter.app.ui.AchievementUi
 import com.idledatacenter.app.ui.Banner
 import com.idledatacenter.app.ui.BannerTone
 import com.idledatacenter.app.ui.BoostUi
+import com.idledatacenter.app.ui.DailyUi
 import com.idledatacenter.app.ui.GeneratorUi
 import com.idledatacenter.app.ui.GoalUi
 import com.idledatacenter.app.ui.LabBonusUi
@@ -99,6 +103,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var banner: Banner? by mutableStateOf(null)
         private set
 
+    /** Today's daily grant, while it waits to be collected. */
+    var daily: DailyUi? by mutableStateOf(null)
+        private set
+
     /** The news ticker's current line. */
     var headline: String by mutableStateOf("")
         private set
@@ -126,11 +134,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             val away = (now - state.lastSeen) / 1000.0
             if (away > 1.0) {
                 val earned = engine.simulateOffline(away)
-                if (away >= OFFLINE_REPORT_SECONDS && earned > 0.0) {
+                val worthSaying = away >= OFFLINE_REPORT_SECONDS && earned > 0.0
+                // Nothing earned because nobody was hired: say so, once the lab is past the opening.
+                val idleLab = away >= IDLE_NUDGE_SECONDS && earned <= 0.0 && state.lifetimeEarnings >= IDLE_NUDGE_AFTER_EARNED
+                if (worthSaying || idleLab) {
+                    val breakdown = engine.lastOfflineEarnings.withIndex()
+                        .filter { it.value > 0.0 }
+                        .sortedByDescending { it.value }
+                        .take(OFFLINE_BREAKDOWN_ROWS)
+                        .map { StatRow("${Generators.all[it.index].icon}  ${Generators.all[it.index].name}", "+" + num(it.value)) }
                     offlineReport = OfflineReport(
                         awayLabel = Fmt.duration(min(away, engine.maxOfflineSeconds())),
-                        earnedLabel = Fmt.number(earned, state.scientific),
+                        earnedLabel = if (earned > 0.0) num(earned) else null,
                         capped = away > engine.maxOfflineSeconds(),
+                        breakdown = breakdown,
+                        capLabel = Fmt.duration(engine.maxOfflineSeconds()),
                     )
                 }
             }
@@ -181,6 +199,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             achievementTimer = 0.0
             checkAchievements()
             checkTips()
+            checkDaily()
         }
         saveTimer += dt
         if (saveTimer >= AUTOSAVE_SECONDS) {
@@ -315,6 +334,37 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         offlineReport = null
     }
 
+    fun claimDaily() {
+        val paid = Daily.claim(engine, today()) ?: run {
+            daily = null
+            return
+        }
+        daily = null
+        play(Sfx.BONUS)
+        buzz(Haptic.MILESTONE)
+        if (paid.hype) {
+            showBanner("🔥", "A week in a row!", "Hype Cycle: ${BoostType.HYPE.effect} for ${engine.boostDuration(BoostType.HYPE).toInt()}s", BannerTone.BONUS)
+        }
+        checkAchievements()
+        persist()
+        refresh()
+    }
+
+    /** The save as one line of text, for the player to keep somewhere safe. */
+    fun exportSave(): String {
+        persist()
+        return SaveCodec.export(state)
+    }
+
+    /** Replaces the game with an exported one. Returns false if the text is not a save. */
+    fun importSave(text: String): Boolean {
+        val loaded = SaveCodec.import(text) ?: return false
+        loaded.lastSeen = System.currentTimeMillis()
+        replaceState(loaded)
+        showBanner("📥", "Save imported", "Welcome back to your lab.", BannerTone.BONUS)
+        return true
+    }
+
     fun setSound(on: Boolean) {
         state.soundOn = on
         if (on) play(Sfx.TAP)
@@ -337,7 +387,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         fresh.soundOn = state.soundOn
         fresh.hapticsOn = state.hapticsOn
         fresh.scientific = state.scientific
-        state = fresh
+        replaceState(fresh)
+    }
+
+    private fun replaceState(next: GameState) {
+        state = next
         engine = GameEngine(state)
         engine.goals.refill()
         recentHeadlines.clear()
@@ -345,6 +399,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         bannerQueue.clear()
         banner = null
         offlineReport = null
+        daily = null
         popups.forEach { it.value = emptyList() }
         persist()
         refresh()
@@ -444,6 +499,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         // Hurry through a backlog so a burst of unlocks does not linger.
         val seconds = next?.seconds ?: BANNER_SECONDS
         bannerSecondsLeft = if (bannerQueue.isEmpty()) seconds else seconds * 0.6
+    }
+
+    private fun today(): Long = java.time.LocalDate.now().toEpochDay()
+
+    /** Offers the daily grant once the opening is over and nothing else is on screen. */
+    private fun checkDaily() {
+        if (daily != null || offlineReport != null) return
+        if (state.lifetimeEarnings < DAILY_AFTER_EARNED && state.prestiges == 0) return
+        val offer = Daily.offer(engine, today()) ?: return
+        daily = DailyUi(offer.day, num(offer.parameters), offer.hype)
     }
 
     private fun nextHeadline() {
@@ -733,6 +798,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         const val CONTINUOUS_CYCLE_SECONDS = 0.3
         const val HINT_UNTIL_EARNED = 6.0
         const val TIP_SECONDS = 6.0
+        /** The daily grant waits until the player has found their feet. */
+        const val DAILY_AFTER_EARNED = 1_000.0
+        const val OFFLINE_BREAKDOWN_ROWS = 3
+        /** Away this long with no team: nudge toward hiring. */
+        const val IDLE_NUDGE_SECONDS = 5 * 60.0
+        const val IDLE_NUDGE_AFTER_EARNED = 500.0
         const val STORY_SECONDS = 6.5
         const val NEWS_SECONDS = 15.0
         /** Headlines remembered to avoid repeats. */

@@ -90,6 +90,9 @@ tools/gen_sfx.mjs    Generates the sound effects (node tools/gen_sfx.mjs)
 All of the balance lives in `Definitions.kt`, so tuning the game is a matter of editing numbers
 in one file.
 
+A daily compute grant rewards coming back on consecutive days, and Settings can copy
+your save as text to move it to another phone.
+
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each round of playtesting.
 
 ## License

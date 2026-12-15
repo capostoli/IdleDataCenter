@@ -20,6 +20,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -176,6 +177,8 @@ fun GameScreen(viewModel: GameViewModel) {
                             onHaptics = viewModel::setHaptics,
                             onScientific = viewModel::setScientific,
                             onHardReset = viewModel::hardReset,
+                            onExport = viewModel::exportSave,
+                            onImport = viewModel::importSave,
                             onDebugGrant = viewModel::debugGrant,
                             onDebugEvent = viewModel::debugTriggerEvent,
                         )
@@ -205,39 +208,145 @@ fun GameScreen(viewModel: GameViewModel) {
         }
 
         viewModel.offlineReport?.let { report ->
-            AlertDialog(
-                onDismissRequest = viewModel::dismissOfflineReport,
-                containerColor = Palette.SurfaceHigh,
-                titleContentColor = Palette.Text,
-                textContentColor = Palette.Text,
-                title = { Text("While you were away") },
-                text = {
-                    Column {
-                        Text(
-                            text = "Your team kept training for ${report.awayLabel}" +
-                                if (report.capped) " (the most a lab runs unattended)." else ".",
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "+${report.earnedLabel}",
-                            color = Palette.Teal,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 32.sp,
-                            style = MaterialTheme.typography.headlineMedium.tabular(),
-                        )
-                        Text("parameters collected", color = Palette.TextDim, fontSize = 13.sp)
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = viewModel::dismissOfflineReport) {
-                        Text("Nice", color = Palette.Teal, fontWeight = FontWeight.Bold)
-                    }
-                },
-            )
+            OfflineDialog(report, onDismiss = viewModel::dismissOfflineReport)
+        }
+        viewModel.daily?.let { daily ->
+            DailyDialog(daily, onCollect = viewModel::claimDaily)
         }
     }
+}
+
+@Composable
+private fun OfflineDialog(report: OfflineReport, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Palette.SurfaceHigh,
+        titleContentColor = Palette.Text,
+        textContentColor = Palette.Text,
+        title = { Text("While you were away") },
+        text = {
+            Column {
+                if (report.earnedLabel == null) {
+                    Text(
+                        text = "You were gone ${report.awayLabel}, but nobody was hired, so nothing was trained. " +
+                            "Hire a team member on the Team tab and your lab keeps working while you are away.",
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                    )
+                    return@Column
+                }
+                Text(
+                    text = "Your team kept training for ${report.awayLabel}.",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "+${report.earnedLabel}",
+                    color = Palette.Teal,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 32.sp,
+                    style = MaterialTheme.typography.headlineMedium.tabular(),
+                )
+                Text("parameters collected", color = Palette.TextDim, fontSize = 13.sp)
+                if (report.breakdown.size > 1) {
+                    Spacer(Modifier.height(12.dp))
+                    for (row in report.breakdown) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                            Text(row.label, color = Palette.TextDim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            Text(row.value, color = Palette.Text, fontSize = 13.sp, style = MaterialTheme.typography.bodyMedium.tabular())
+                        }
+                    }
+                }
+                if (report.capped) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Your lab stops after ${report.capLabel} unattended. The Night Shift perk keeps it going longer.",
+                        color = Palette.Amber,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (report.earnedLabel == null) "Got it" else "Nice", color = Palette.Teal, fontWeight = FontWeight.Bold)
+            }
+        },
+    )
+}
+
+@Composable
+private fun DailyDialog(daily: DailyUi, onCollect: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCollect,
+        containerColor = Palette.SurfaceHigh,
+        titleContentColor = Palette.Text,
+        textContentColor = Palette.Text,
+        title = { Text("Daily compute grant") },
+        text = {
+            Column {
+                Text(
+                    text = "Come back every day to climb the ladder. Miss a day and it starts again.",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    for (step in 1..7) {
+                        val reached = step <= daily.day
+                        val today = step == daily.day
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    when {
+                                        today -> Palette.Teal
+                                        reached -> Palette.Teal.copy(alpha = 0.3f)
+                                        else -> Palette.Surface
+                                    },
+                                )
+                                .border(1.dp, if (step == 7) Palette.AmberDeep else Color.Transparent, RoundedCornerShape(8.dp)),
+                        ) {
+                            Text(
+                                text = if (step == 7) "🔥" else step.toString(),
+                                color = if (today) Palette.Background else Palette.Text,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "Day ${daily.day} of 7",
+                    color = Palette.TextDim,
+                    fontSize = 13.sp,
+                )
+                Text(
+                    text = "+${daily.rewardLabel}",
+                    color = Palette.Teal,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 32.sp,
+                    style = MaterialTheme.typography.headlineMedium.tabular(),
+                )
+                Text(
+                    text = if (daily.hype) "parameters and a Hype Cycle" else "parameters",
+                    color = Palette.TextDim,
+                    fontSize = 13.sp,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onCollect) {
+                Text("Collect", color = Palette.Teal, fontWeight = FontWeight.Bold)
+            }
+        },
+    )
 }
 
 // ------------------------------------------------------------------------ header

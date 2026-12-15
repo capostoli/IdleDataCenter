@@ -50,6 +50,11 @@ class GameState {
     /** One-time tips the player has already seen. */
     val tipsShown: MutableSet<String> = LinkedHashSet()
 
+    /** Local calendar day (days since the epoch) the daily grant was last collected. */
+    var lastDailyDay = NEVER
+    /** Step of the daily ladder collected on [lastDailyDay], 1..7. */
+    var dailyStreak = 0
+
     var taps = 0L
     var runsCompleted = 0.0
     var prestiges = 0
@@ -73,5 +78,10 @@ class GameState {
 
     init {
         generators[0].owned = 1
+    }
+
+    companion object {
+        /** A day long before any real one, for "never collected". */
+        const val NEVER = -10L
     }
 }

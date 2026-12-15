@@ -1,5 +1,8 @@
 package com.idledatacenter.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,11 +47,17 @@ fun MoreTab(
     onHaptics: (Boolean) -> Unit,
     onScientific: (Boolean) -> Unit,
     onHardReset: () -> Unit,
+    onExport: () -> String,
+    onImport: (String) -> Boolean,
     onDebugGrant: () -> Unit,
     onDebugEvent: () -> Unit,
 ) {
     var section by rememberSaveable { mutableStateOf(MoreSection.ACHIEVEMENTS) }
     var confirmingReset by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<String?>(null) }
+    var saveMessage by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -106,6 +115,51 @@ fun MoreTab(
                             fontSize = 13.sp,
                             lineHeight = 18.sp,
                         )
+                    }
+                }
+                item(key = "backup") {
+                    Panel {
+                        Text("Back up your lab", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(
+                            text = "Copy your save as text and keep it somewhere safe, or paste one back in " +
+                                "to carry your lab to another phone.",
+                            color = Palette.TextDim,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row {
+                            ActionButton(
+                                title = "Copy save",
+                                enabled = true,
+                                accent = Palette.Teal,
+                                onClick = {
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("Idle Data Center save", onExport()))
+                                    saveMessage = "Save copied to the clipboard."
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            ActionButton(
+                                title = "Paste save",
+                                enabled = true,
+                                accent = Palette.Teal,
+                                onClick = {
+                                    val text = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
+                                        ?.getItemAt(0)?.coerceToText(context)?.toString()
+                                    if (text.isNullOrBlank()) {
+                                        saveMessage = "Copy a save to the clipboard first."
+                                    } else {
+                                        pendingImport = text
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        saveMessage?.let {
+                            Spacer(Modifier.height(8.dp))
+                            Text(it, color = Palette.Teal, fontSize = 13.sp)
+                        }
                     }
                 }
                 item(key = "reset") {
@@ -167,6 +221,26 @@ fun MoreTab(
                 }
             }
         }
+    }
+
+    pendingImport?.let { text ->
+        AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            containerColor = Palette.SurfaceHigh,
+            titleContentColor = Palette.Text,
+            textContentColor = Palette.Text,
+            title = { Text("Replace this lab?") },
+            text = { Text("The save on your clipboard replaces everything here, including citations and achievements.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingImport = null
+                    saveMessage = if (onImport(text)) "Save imported." else "That text is not an Idle Data Center save."
+                }) { Text("Replace", color = Palette.Red, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImport = null }) { Text("Cancel", color = Palette.TextDim) }
+            },
+        )
     }
 
     if (confirmingReset) {

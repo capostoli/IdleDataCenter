@@ -89,3 +89,17 @@ emulator before it was committed.
     on it (the "time to ship" tip used to cover the Ship button). The header's income row has a
     fixed height, so the citation pill appearing after your first ship no longer nudges the
     screen.
+
+## Round 5: reasons to come back
+
+29. **Daily compute grant.** A seven-step ladder: each consecutive day pays more (5 to 60
+    minutes of your lab's pace) and day 7 adds a Hype Cycle. Missing a day starts the ladder
+    again. It waits until you have found your feet (1K parameters) so it never interrupts the
+    first minute.
+30. **A more useful welcome back.** The away screen lists your three biggest earners, says when
+    you hit the unattended limit and which perk lifts it, and if you left with no team it tells
+    you why nothing was trained instead of staying silent.
+31. **Rarer viral moments.** One in five viral moments is now a Talent Poach (a free team member
+    for your cheapest unmanaged compute) or a Breakthrough (the cheapest open research, free).
+32. **Back up your lab.** Settings can copy your save to the clipboard as one line of text and
+    paste one back, with a confirmation before anything is replaced.

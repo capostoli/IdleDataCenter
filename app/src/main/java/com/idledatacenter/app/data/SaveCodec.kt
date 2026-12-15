@@ -55,6 +55,8 @@ object SaveCodec {
         root.put("highestTierEver", state.highestTierEver)
         root.put("tipsShown", JSONArray(state.tipsShown.toList()))
 
+        root.put("lastDailyDay", state.lastDailyDay)
+        root.put("dailyStreak", state.dailyStreak)
         root.put("taps", state.taps)
         root.put("runsCompleted", finite(state.runsCompleted))
         root.put("prestiges", state.prestiges)
@@ -138,6 +140,8 @@ object SaveCodec {
             for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotEmpty() }?.let(state.tipsShown::add)
         }
 
+        state.lastDailyDay = root.optLong("lastDailyDay", GameState.NEVER)
+        state.dailyStreak = root.optInt("dailyStreak", 0).coerceIn(0, 7)
         state.taps = root.optLong("taps", 0L).coerceAtLeast(0L)
         state.runsCompleted = root.optDouble("runsCompleted", 0.0).sane()
         state.prestiges = root.optInt("prestiges", 0).coerceAtLeast(0)
@@ -161,6 +165,25 @@ object SaveCodec {
         state
     } catch (e: Exception) {
         null
+    }
+
+    private const val EXPORT_PREFIX = "IDC1:"
+
+    /** A save as one line of text a player can paste somewhere safe. */
+    fun export(state: GameState): String =
+        EXPORT_PREFIX + java.util.Base64.getEncoder().encodeToString(encode(state).toByteArray(Charsets.UTF_8))
+
+    /** Reads text made by [export]. Returns null for anything else. */
+    fun import(text: String): GameState? {
+        val trimmed = text.trim()
+        if (!trimmed.startsWith(EXPORT_PREFIX)) return null
+        return try {
+            val json = String(java.util.Base64.getDecoder().decode(trimmed.removePrefix(EXPORT_PREFIX)), Charsets.UTF_8)
+            decode(json)
+        } catch (e: Exception) {
+            // Not base64, not JSON, or not a save: all mean "that is not a save".
+            null
+        }
     }
 
     /** JSON cannot hold NaN or infinity. */

@@ -18,6 +18,9 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
     /** What each kind of compute paid out during the most recent [tick]. */
     val lastTickEarnings = DoubleArray(Generators.size)
 
+    /** What each kind of compute earned during the most recent [simulateOffline]. */
+    val lastOfflineEarnings = DoubleArray(Generators.size)
+
     val goals = GoalBook(this, random)
 
     // ---------------------------------------------------------------- milestones
@@ -253,7 +256,10 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
         val elapsed = seconds.coerceIn(0.0, maxOfflineSeconds())
         if (elapsed <= 0.0) return 0.0
         var earned = 0.0
-        for (i in state.generators.indices) earned += advance(i, elapsed, withBoost = false)
+        for (i in state.generators.indices) {
+            lastOfflineEarnings[i] = advance(i, elapsed, withBoost = false)
+            earned += lastOfflineEarnings[i]
+        }
         return earned
     }
 
@@ -280,6 +286,15 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
         state.eventActive = false
         state.eventsCaught++
         scheduleNextEvent()
+
+        // Now and then, a rarer moment that hands you something outright.
+        val specials = ArrayList<() -> EventOutcome>()
+        cheapestUnhired()?.let { i -> specials += { talentPoach(i) } }
+        cheapestOpenResearch()?.let { def -> specials += { breakthrough(def) } }
+        if (specials.isNotEmpty() && random.nextDouble() < Balance.SPECIAL_EVENT_CHANCE) {
+            return specials[random.nextInt(specials.size)]()
+        }
+
         return when (random.nextInt(3)) {
             0 -> applyBoost(BoostType.HYPE)
             1 -> applyBoost(BoostType.OVERCLOCK)
@@ -289,6 +304,34 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
                 EventOutcome("💰", "Compute Grant", "+${Fmt.number(grant, state.scientific)} parameters")
             }
         }
+    }
+
+    /** The team member for the cheapest built kind of compute that has none yet. */
+    private fun cheapestUnhired(): Int? = state.generators.indices
+        .filter { state.generators[it].owned > 0 && !state.generators[it].automated }
+        .minByOrNull { managerCost(it) }
+
+    /** The cheapest research the lab could buy, affordable or not. */
+    private fun cheapestOpenResearch(): UpgradeDef? = Upgrades.all.firstOrNull { def ->
+        def.id !in state.upgrades && (def.generator == UpgradeDef.ALL || state.generators[def.generator].owned > 0)
+    }
+
+    private fun talentPoach(index: Int): EventOutcome {
+        val gen = state.generators[index]
+        gen.automated = true
+        gen.running = true
+        val def = Generators.all[index]
+        return EventOutcome("🤝", "Talent Poach", "${def.managerName} joins for free to run your ${GoalBook.plural(def.name)}")
+    }
+
+    private fun breakthrough(def: UpgradeDef): EventOutcome {
+        state.upgrades.add(def.id)
+        return EventOutcome("💡", "Breakthrough", "${def.name} researched for free")
+    }
+
+    /** Starts a boost directly, as the daily grant's last step does. */
+    fun startBoost(type: BoostType) {
+        applyBoost(type)
     }
 
     private fun applyBoost(type: BoostType): EventOutcome {
