@@ -1,6 +1,10 @@
 package com.idledatacenter.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -128,6 +132,7 @@ fun GameScreen(viewModel: GameViewModel) {
             topBar = {
                 Header(
                     ui = ui,
+                    headline = viewModel.headline,
                     showBuyMode = tab == Tab.LAB && ui.showBuyMode,
                     onCycleBuyMode = { viewModel.setBuyMode(ui.buyMode.next()) },
                 )
@@ -157,6 +162,7 @@ fun GameScreen(viewModel: GameViewModel) {
                             bursts = viewModel.milestoneBursts,
                             onRun = viewModel::tapGenerator,
                             onBuy = viewModel::buyGenerator,
+                            onClaimGoal = viewModel::claimGoal,
                         )
                         Tab.RESEARCH -> ResearchTab(ui, onBuy = viewModel::buyUpgrade)
                         Tab.TEAM -> TeamTab(ui, onHire = viewModel::hireManager)
@@ -235,7 +241,7 @@ fun GameScreen(viewModel: GameViewModel) {
 // ------------------------------------------------------------------------ header
 
 @Composable
-private fun Header(ui: UiState, showBuyMode: Boolean, onCycleBuyMode: () -> Unit) {
+private fun Header(ui: UiState, headline: String, showBuyMode: Boolean, onCycleBuyMode: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -286,10 +292,59 @@ private fun Header(ui: UiState, showBuyMode: Boolean, onCycleBuyMode: () -> Unit
                 Pill(text = "📜 ${ui.citationBonusLabel}", color = Palette.Violet)
             }
         }
+        Spacer(Modifier.height(6.dp))
+        NewsTicker(headline)
     }
 }
 
-/** AdCap-style: one button that cycles ×1 → ×10 → ×100 → MAX. */
+/** One satirical headline at a time; long ones scroll past like a TV news crawl. */
+@Composable
+private fun NewsTicker(headline: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Palette.Surface)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = "NEWS",
+            color = Palette.TextOnAccent,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp,
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(Palette.Amber)
+                .padding(horizontal = 5.dp, vertical = 1.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        AnimatedContent(
+            targetState = headline,
+            transitionSpec = {
+                (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut())
+            },
+            modifier = Modifier.weight(1f),
+            label = "headline",
+        ) { line ->
+            Text(
+                text = line,
+                color = Palette.TextDim,
+                fontSize = 12.sp,
+                maxLines = 1,
+                modifier = Modifier.basicMarquee(
+                    iterations = Int.MAX_VALUE,
+                    initialDelayMillis = 1_500,
+                    repeatDelayMillis = 2_000,
+                    velocity = 40.dp,
+                ),
+            )
+        }
+    }
+}
+
+/** One button that cycles ×1 → ×10 → ×100 → MAX. */
 @Composable
 private fun BuyModeChip(mode: BuyMode, visible: Boolean, onClick: () -> Unit) {
     Row(
@@ -467,6 +522,8 @@ private fun BannerHost(banner: Banner?, onDismiss: () -> Unit, modifier: Modifie
                 BannerTone.ACHIEVEMENT -> Palette.Amber
                 BannerTone.BONUS -> Palette.Teal
                 BannerTone.RELEASE -> Palette.Violet
+                BannerTone.TIP -> Palette.Teal
+                BannerTone.STORY -> Palette.Violet
             }
             Row(
                 modifier = Modifier
@@ -493,7 +550,8 @@ private fun BannerHost(banner: Banner?, onDismiss: () -> Unit, modifier: Modifie
                         text = shown.detail,
                         color = Palette.Text,
                         fontSize = 13.sp,
-                        maxLines = 2,
+                        lineHeight = 18.sp,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

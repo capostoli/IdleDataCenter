@@ -27,7 +27,11 @@ Built with Kotlin and Jetpack Compose. No ads, no network access, no permissions
   all output, so every new lab grows faster than the last. Citations grow with the cube root of
   everything you have ever trained, and the Release tab tells you when shipping would at least
   double your output (about 30 minutes into a first lab).
-- **Collect achievements.** 33 of them, each worth a permanent +1%.
+- **Chase goals.** Three at a time at the top of the Lab, each paying a reward when you claim it.
+- **Collect achievements.** 35 of them, each worth a permanent +1%.
+
+A news ticker, a line of story for each new kind of compute, and one-time tips keep the lab
+talking back to you.
 
 Also included: buy ×1 / ×10 / ×100 / MAX, a stats page, sound effects, haptics, scientific notation,
 and autosave.

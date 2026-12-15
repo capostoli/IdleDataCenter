@@ -14,6 +14,7 @@ class BalanceTest {
             sim.ship()
         }
         println("=== PACING ===")
-        sim.log.filter { verbose || !it.contains("research ") }.forEach(::println)
+        sim.log.filter { verbose || !(it.contains("research ") || it.contains("goal claimed")) }.forEach(::println)
+        println("goals completed: ${sim.state.goalsCompleted}, paying ${Fmt.number(sim.goalRewards)} in total")
     }
 }

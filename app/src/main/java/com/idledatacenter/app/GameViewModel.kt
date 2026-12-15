@@ -22,6 +22,10 @@ import com.idledatacenter.app.game.Fmt
 import com.idledatacenter.app.game.GameEngine
 import com.idledatacenter.app.game.GameState
 import com.idledatacenter.app.game.Generators
+import com.idledatacenter.app.game.GoalBook
+import com.idledatacenter.app.game.GoalKind
+import com.idledatacenter.app.game.News
+import com.idledatacenter.app.game.Story
 import com.idledatacenter.app.game.UpgradeDef
 import com.idledatacenter.app.game.Upgrades
 import com.idledatacenter.app.ui.AchievementUi
@@ -29,6 +33,7 @@ import com.idledatacenter.app.ui.Banner
 import com.idledatacenter.app.ui.BannerTone
 import com.idledatacenter.app.ui.BoostUi
 import com.idledatacenter.app.ui.GeneratorUi
+import com.idledatacenter.app.ui.GoalUi
 import com.idledatacenter.app.ui.LabBonusUi
 import com.idledatacenter.app.ui.ManagerUi
 import com.idledatacenter.app.ui.OfflineReport
@@ -56,6 +61,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private var state: GameState = repo.load() ?: GameState()
     private var engine = GameEngine(state)
+
+    init {
+        engine.goals.refill()
+    }
 
     /** True for debug builds; unlocks the developer tools in Settings. */
     val isDebuggable: Boolean = (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -87,6 +96,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     var banner: Banner? by mutableStateOf(null)
         private set
+
+    /** The news ticker's current line. */
+    var headline: String by mutableStateOf("")
+        private set
+
+    private val recentHeadlines = ArrayDeque<String>()
+    private var newsTimer = 0.0
+    private val newsRandom = kotlin.random.Random(System.nanoTime())
 
     private val bannerQueue = ArrayDeque<Banner>()
     private var bannerSecondsLeft = 0.0
@@ -154,10 +171,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
         tickBanner(dt)
 
+        newsTimer -= dt
+        if (newsTimer <= 0.0) nextHeadline()
+
         achievementTimer += dt
         if (achievementTimer >= 0.5) {
             achievementTimer = 0.0
             checkAchievements()
+            checkTips()
         }
         saveTimer += dt
         if (saveTimer >= AUTOSAVE_SECONDS) {
@@ -183,6 +204,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val globalBefore = engine.globalMilestonesReached()
         if (!engine.buyGenerator(index)) return
         play(Sfx.BUY)
+
+        if (index > state.highestTierEver) {
+            state.highestTierEver = index
+            val def = Generators.all[index]
+            showBanner(def.icon, "${def.name} online", Story.tierUnlocked[index], BannerTone.STORY, STORY_SECONDS)
+            // Let the ticker talk about the new hardware straight away.
+            newsTimer = min(newsTimer, 1.5)
+        }
 
         val gainedSpeed = engine.milestonesReached(gen.owned) - milestonesBefore
         if (gainedSpeed > 0) {
@@ -228,6 +257,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             checkAchievements()
             refresh()
         }
+    }
+
+    fun claimGoal(slot: Int) {
+        val reward = engine.claimGoal(slot)
+        if (reward <= 0.0) return
+        play(Sfx.BONUS)
+        buzz(Haptic.MILESTONE)
+        checkAchievements()
+        refresh()
     }
 
     fun collectEvent() {
@@ -283,6 +321,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         fresh.scientific = state.scientific
         state = fresh
         engine = GameEngine(state)
+        engine.goals.refill()
+        recentHeadlines.clear()
+        newsTimer = 0.0
         bannerQueue.clear()
         banner = null
         offlineReport = null
@@ -355,11 +396,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun showBanner(icon: String, title: String, detail: String, tone: BannerTone) {
-        val next = Banner(nextBannerId++, icon, title, detail, tone)
+    private fun showBanner(
+        icon: String,
+        title: String,
+        detail: String,
+        tone: BannerTone,
+        seconds: Double = BANNER_SECONDS,
+    ) {
+        val next = Banner(nextBannerId++, icon, title, detail, tone, seconds)
         if (banner == null) {
             banner = next
-            bannerSecondsLeft = BANNER_SECONDS
+            bannerSecondsLeft = seconds
         } else {
             if (bannerQueue.size >= MAX_QUEUED_BANNERS) bannerQueue.removeFirst()
             bannerQueue.addLast(next)
@@ -374,9 +421,47 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Clears the current banner and shows the next queued one, if any. */
     fun dismissBanner() {
-        banner = bannerQueue.removeFirstOrNull()
+        val next = bannerQueue.removeFirstOrNull()
+        banner = next
         // Hurry through a backlog so a burst of unlocks does not linger.
-        bannerSecondsLeft = if (bannerQueue.isEmpty()) BANNER_SECONDS else BANNER_SECONDS / 2
+        val seconds = next?.seconds ?: BANNER_SECONDS
+        bannerSecondsLeft = if (bannerQueue.isEmpty()) seconds else seconds * 0.6
+    }
+
+    private fun nextHeadline() {
+        newsTimer = NEWS_SECONDS
+        val highest = state.generators.indexOfLast { it.owned > 0 }.coerceAtLeast(0)
+        val line = News.next(max(highest, 0), state.prestiges, recentHeadlines, newsRandom)
+        recentHeadlines.addLast(line)
+        while (recentHeadlines.size > NEWS_MEMORY) recentHeadlines.removeFirst()
+        headline = line
+    }
+
+    /**
+     * One-time pointers, each shown the first moment it becomes relevant. They name the tab to
+     * open, since a badge alone does not say what is waiting there.
+     */
+    private fun checkTips() {
+        val gens = state.generators
+        fun tip(id: String, icon: String, title: String, detail: String) {
+            if (state.tipsShown.add(id)) showBanner(icon, title, detail, BannerTone.TIP, TIP_SECONDS)
+        }
+        if (gens[0].owned >= BUY_MODE_SHOWN_AT && state.prestiges == 0) {
+            tip("buy_mode", "🛒", "Buy in bulk", "Tap BUY ×1 in the top corner to switch to ×10, ×100 or MAX.")
+        }
+        if (gens.indices.any { gens[it].owned > 0 && !gens[it].automated && engine.canAfford(Generators.all[it].managerCost * engine.managerCostMultiplier()) }) {
+            tip("team", "👥", "You can hire help", "Open Team: a team member runs one kind of compute for you, even while the game is closed.")
+        }
+        if (Upgrades.all.any { def ->
+                def.id !in state.upgrades && engine.canAfford(def.cost) &&
+                    (def.generator == UpgradeDef.ALL || gens[def.generator].owned > 0)
+            }
+        ) {
+            tip("research", "💡", "Research is ready", "Open Research for one-off breakthroughs that triple a kind of compute's output.")
+        }
+        if (engine.shipMultiplier() >= RECOMMENDED_SHIP_MULTIPLIER) {
+            tip("ship", "🚀", "Time to ship?", "Shipping your model now would double all output in your next lab. See Release.")
+        }
     }
 
     private fun refresh() {
@@ -488,7 +573,29 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         )
 
         val achievementRows = Achievements.all.map {
-            AchievementUi(it.id, it.name, it.description, it.id in state.achievements)
+            val unlocked = it.id in state.achievements
+            AchievementUi(it.id, it.name, it.description, unlocked, if (unlocked) 1f else it.progress(state))
+        }
+
+        val goalRows = state.goals.mapIndexed { slot, goal ->
+            val book = engine.goals
+            val done = book.isDone(goal)
+            val have = (book.value(goal) - goal.start).coerceAtLeast(0.0)
+            val need = goal.target - goal.start
+            GoalUi(
+                slot = slot,
+                icon = GoalBook.icon(goal),
+                text = GoalBook.describe(goal, state.scientific),
+                fraction = book.fraction(goal),
+                progressLabel = when (goal.kind) {
+                    GoalKind.HIRE -> ""
+                    GoalKind.OWN -> if (goal.target <= 1.0) "" else "${goal.start.toLong() + have.toLong()} / ${goal.target.toLong()}"
+                    GoalKind.EARN -> "${num(have)} / ${num(need)}"
+                    else -> "${have.toLong()} / ${need.toLong()}"
+                },
+                done = done,
+                rewardLabel = "+${num(book.reward(goal))}",
+            )
         }
 
         val stats = listOf(
@@ -500,6 +607,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             StatRow("Models shipped", state.prestiges.toString()),
             StatRow("Citations", num(state.citations)),
             StatRow("Viral moments caught", state.eventsCaught.toString()),
+            StatRow("Goals completed", state.goalsCompleted.toString()),
             StatRow("Research this run", "${state.upgrades.size} / ${Upgrades.all.size}"),
             StatRow("Achievements", "${state.achievements.size} / ${Achievements.all.size}"),
             StatRow("Time played", Fmt.duration(state.playSeconds)),
@@ -535,6 +643,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             showBuyMode = state.buyMode != BuyMode.X1 || state.prestiges > 0 ||
                 gens.any { it.owned >= BUY_MODE_SHOWN_AT },
             labBonus = labBonus,
+            goals = goalRows,
             generators = generatorRows,
             hiddenGenerators = Generators.size - visibleCount,
             upgrades = upgradeRows,
@@ -581,5 +690,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         /** Below this, a run is over before the bar can be read, so show a steady stream. */
         const val CONTINUOUS_CYCLE_SECONDS = 0.3
         const val HINT_UNTIL_EARNED = 6.0
+        const val TIP_SECONDS = 6.0
+        const val STORY_SECONDS = 6.5
+        const val NEWS_SECONDS = 15.0
+        /** Headlines remembered to avoid repeats. */
+        const val NEWS_MEMORY = 12
     }
 }

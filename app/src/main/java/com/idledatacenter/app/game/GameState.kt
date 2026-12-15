@@ -38,6 +38,14 @@ class GameState {
     val upgrades: MutableSet<String> = LinkedHashSet()
     val achievements: MutableSet<String> = LinkedHashSet()
 
+    /** Goals on offer right now; see [GoalBook]. */
+    val goals: MutableList<Goal> = ArrayList()
+    var goalsCompleted = 0
+    /** The highest kind of compute ever built, across every run. Story lines play past it. */
+    var highestTierEver = 0
+    /** One-time tips the player has already seen. */
+    val tipsShown: MutableSet<String> = LinkedHashSet()
+
     var taps = 0L
     var runsCompleted = 0.0
     var prestiges = 0

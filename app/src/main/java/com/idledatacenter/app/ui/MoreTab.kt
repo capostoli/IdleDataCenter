@@ -207,6 +207,14 @@ private fun AchievementRow(achievement: AchievementUi) {
                     color = Palette.TextDim,
                     fontSize = 13.sp,
                 )
+                if (!achievement.unlocked && achievement.progress > 0f) {
+                    Spacer(Modifier.height(6.dp))
+                    ThinBar(
+                        fraction = achievement.progress,
+                        color = Palette.Amber.copy(alpha = 0.8f),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }

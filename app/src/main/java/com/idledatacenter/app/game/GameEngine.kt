@@ -18,6 +18,8 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
     /** What each kind of compute paid out during the most recent [tick]. */
     val lastTickEarnings = DoubleArray(Generators.size)
 
+    val goals = GoalBook(this, random)
+
     // ---------------------------------------------------------------- milestones
 
     fun milestonesReached(owned: Int): Int {
@@ -173,8 +175,11 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
         state.lifetimeEarnings += amount
     }
 
-    /** Hands out parameters directly, counted like any other earnings. Used by developer tools. */
+    /** Hands out parameters directly, counted like any other earnings. */
     fun grant(amount: Double) = earn(amount)
+
+    /** Claims a finished goal and pays its reward. Returns what was paid, or 0. */
+    fun claimGoal(slot: Int): Double = goals.claim(slot, ::earn)
 
     /** Advances the live game by [dt] seconds. */
     fun tick(dt: Double) {
@@ -331,6 +336,7 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
         state.upgrades.clear()
         state.boost = null
         state.boostRemaining = 0.0
+        goals.reset()
         return gained
     }
 

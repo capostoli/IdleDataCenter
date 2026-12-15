@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -75,12 +76,16 @@ fun LabTab(
     bursts: List<IntState>,
     onRun: (Int) -> Unit,
     onBuy: (Int) -> Unit,
+    onClaimGoal: (Int) -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = ListPadding,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (ui.goals.isNotEmpty()) {
+            item(key = "goals") { GoalsCard(ui.goals, onClaimGoal) }
+        }
         items(ui.generators, key = { it.index }) { generator ->
             GeneratorCard(
                 generator = generator,
@@ -380,6 +385,85 @@ private fun RunButton(
         contentAlignment = Alignment.Center,
     ) {
         TierArt(index = index, size = 46.dp, dimmed = dimmed)
+    }
+}
+
+/** Three short objectives with rewards, so there is always a next thing to aim for. */
+@Composable
+private fun GoalsCard(goals: List<GoalUi>, onClaim: (Int) -> Unit) {
+    Panel(borderColor = if (goals.any { it.done }) Palette.Amber.copy(alpha = 0.6f) else Palette.Outline) {
+        Text(
+            text = "GOALS",
+            color = Palette.TextDim,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 1.6.sp,
+        )
+        for (goal in goals) {
+            key(goal.slot, goal.text) {
+                Spacer(Modifier.height(6.dp))
+                GoalRow(goal, onClaim)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoalRow(goal: GoalUi, onClaim: (Int) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        // Fixed height: a Claim button appearing must not push the compute cards under the finger.
+        modifier = Modifier.height(42.dp),
+    ) {
+        Text(goal.icon, fontSize = 18.sp, modifier = Modifier.width(28.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = goal.text,
+                color = if (goal.done) Palette.Text else Palette.Text.copy(alpha = 0.9f),
+                fontWeight = FontWeight.Medium,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ThinBar(
+                    fraction = goal.fraction,
+                    color = if (goal.done) Palette.Amber else Palette.Teal,
+                    modifier = Modifier.weight(1f),
+                )
+                if (goal.progressLabel.isNotEmpty() && !goal.done) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = goal.progressLabel,
+                        color = Palette.TextDim,
+                        fontSize = 10.sp,
+                        style = MaterialTheme.typography.labelSmall.tabular(),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        if (goal.done) {
+            ActionButton(
+                title = "Claim",
+                detail = goal.rewardLabel,
+                enabled = true,
+                onClick = { onClaim(goal.slot) },
+                minHeight = 34.dp,
+                modifier = Modifier.width(128.dp),
+            )
+        } else {
+            Text(
+                text = "🎁 ${goal.rewardLabel}",
+                color = Palette.Amber.copy(alpha = 0.75f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                style = MaterialTheme.typography.labelMedium.tabular(),
+                textAlign = TextAlign.End,
+            )
+        }
     }
 }
 

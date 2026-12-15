@@ -1,5 +1,7 @@
 package com.idledatacenter.app.game
 
+import kotlin.math.ln
+
 /** A tier of compute that runs training jobs and produces parameters. */
 data class GeneratorDef(
     val index: Int,
@@ -114,67 +116,110 @@ val Milestones: List<Int> = buildList {
     }
 }
 
+/**
+ * An achievement is a number to reach: [measure] reads it from the game, [target] is the goal.
+ * Keeping it numeric lets the achievements list show how close each one is.
+ */
 class AchievementDef(
     val id: String,
     val name: String,
     val description: String,
-    val isUnlocked: (GameState) -> Boolean,
-)
+    val target: Double,
+    /** Lifetime-parameter goals span many orders of magnitude, so their progress is shown on a log scale. */
+    val logScale: Boolean = false,
+    val measure: (GameState) -> Double,
+) {
+    fun isUnlocked(state: GameState): Boolean = measure(state) >= target
+
+    /** 0..1, for a progress bar. */
+    fun progress(state: GameState): Float {
+        val value = measure(state).coerceAtLeast(0.0)
+        val fraction = if (logScale) ln(1.0 + value) / ln(1.0 + target) else value / target
+        return fraction.toFloat().coerceIn(0f, 1f)
+    }
+}
 
 object Achievements {
-    private fun owns(index: Int, count: Int): (GameState) -> Boolean = { it.generators[index].owned >= count }
-    private fun earned(amount: Double): (GameState) -> Boolean = { it.lifetimeEarnings >= amount }
-    private fun everyGenerator(count: Int): (GameState) -> Boolean = { s -> s.generators.all { it.owned >= count } }
+    private fun owns(index: Int, count: Int) =
+        count.toDouble() to { s: GameState -> s.generators[index].owned.toDouble() }
+
+    private fun everyGenerator(count: Int) =
+        count.toDouble() to { s: GameState -> s.generators.minOf { it.owned }.toDouble() }
+
+    private fun def(id: String, name: String, description: String, goal: Pair<Double, (GameState) -> Double>) =
+        AchievementDef(id, name, description, goal.first, measure = goal.second)
+
+    private fun earned(id: String, name: String, amount: Double, label: String) =
+        AchievementDef(id, name, "Collect $label parameters in total", amount, logScale = true) { it.lifetimeEarnings }
 
     val all: List<AchievementDef> = listOf(
-        AchievementDef("first_run", "Hello, World", "Complete your first training run") { it.runsCompleted >= 1 },
-        AchievementDef("laptop_25", "LAN Party", "Own 25 Gaming Laptops", owns(0, 25)),
-        AchievementDef("laptop_100", "Laptop Farm", "Own 100 Gaming Laptops", owns(0, 100)),
+        AchievementDef("first_run", "Hello, World", "Complete your first training run", 1.0) { it.runsCompleted },
+        def("laptop_25", "LAN Party", "Own 25 Gaming Laptops", owns(0, 25)),
+        def("laptop_100", "Laptop Farm", "Own 100 Gaming Laptops", owns(0, 100)),
 
-        AchievementDef("own_1", "Under the Desk", "Build a GPU Workstation", owns(1, 1)),
-        AchievementDef("own_2", "Rack 'Em Up", "Build a Server Rack", owns(2, 1)),
-        AchievementDef("own_3", "Herding GPUs", "Build a GPU Cluster", owns(3, 1)),
-        AchievementDef("own_4", "Hall Pass", "Build a Data Hall", owns(4, 1)),
-        AchievementDef("own_5", "Hyperscaler", "Build a Hyperscale Campus", owns(5, 1)),
-        AchievementDef("own_6", "Fab-ulous", "Build a Chip Fab", owns(6, 1)),
-        AchievementDef("own_7", "Star in a Jar", "Build a Fusion Gigasite", owns(7, 1)),
-        AchievementDef("own_8", "Low Earth Compute", "Build an Orbital Compute Ring", owns(8, 1)),
-        AchievementDef("own_9", "Kardashev II", "Build a Dyson Swarm", owns(9, 1)),
+        def("own_1", "Under the Desk", "Build a GPU Workstation", owns(1, 1)),
+        def("own_2", "Rack 'Em Up", "Build a Server Rack", owns(2, 1)),
+        def("own_3", "Herding GPUs", "Build a GPU Cluster", owns(3, 1)),
+        def("own_4", "Hall Pass", "Build a Data Hall", owns(4, 1)),
+        def("own_5", "Hyperscaler", "Build a Hyperscale Campus", owns(5, 1)),
+        def("own_6", "Fab-ulous", "Build a Chip Fab", owns(6, 1)),
+        def("own_7", "Star in a Jar", "Build a Fusion Gigasite", owns(7, 1)),
+        def("own_8", "Low Earth Compute", "Build an Orbital Compute Ring", owns(8, 1)),
+        def("own_9", "Kardashev II", "Build a Dyson Swarm", owns(9, 1)),
 
-        AchievementDef("earn_1e3", "Kiloparameter", "Collect 1K parameters in total", earned(1e3)),
-        AchievementDef("earn_1e6", "Small Model", "Collect 1M parameters in total", earned(1e6)),
-        AchievementDef("earn_1e9", "Billion-Parameter Club", "Collect 1B parameters in total", earned(1e9)),
-        AchievementDef("earn_1e12", "Trillion-Parameter Club", "Collect 1T parameters in total", earned(1e12)),
-        AchievementDef("earn_1e15", "Frontier Model", "Collect 1Qa parameters in total", earned(1e15)),
-        AchievementDef("earn_1e18", "Too Big to Eval", "Collect 1Qi parameters in total", earned(1e18)),
-        AchievementDef("earn_1e24", "Weights of the World", "Collect 1Sp parameters in total", earned(1e24)),
+        earned("earn_1e3", "Kiloparameter", 1e3, "1K"),
+        earned("earn_1e6", "Small Model", 1e6, "1M"),
+        earned("earn_1e9", "Billion-Parameter Club", 1e9, "1B"),
+        earned("earn_1e12", "Trillion-Parameter Club", 1e12, "1T"),
+        earned("earn_1e15", "Frontier Model", 1e15, "1Qa"),
+        earned("earn_1e18", "Too Big to Eval", 1e18, "1Qi"),
+        earned("earn_1e24", "Weights of the World", 1e24, "1Sp"),
 
-        AchievementDef("taps_100", "Button Masher", "Start 100 training runs by hand") { it.taps >= 100 },
-        AchievementDef("taps_1000", "Carpal Tunnel", "Start 1,000 training runs by hand") { it.taps >= 1_000 },
+        AchievementDef("taps_100", "Button Masher", "Start 100 training runs by hand", 100.0) { it.taps.toDouble() },
+        AchievementDef("taps_1000", "Carpal Tunnel", "Start 1,000 training runs by hand", 1_000.0) { it.taps.toDouble() },
 
-        AchievementDef("manager_1", "Delegation", "Hire your first team member") { s ->
-            s.generators.any { it.automated }
+        AchievementDef("manager_1", "Delegation", "Hire your first team member", 1.0) { s ->
+            s.generators.count { it.automated }.toDouble()
         },
-        AchievementDef("manager_all", "Lights-Out Lab", "Automate every kind of compute") { s ->
-            s.generators.all { it.automated }
-        },
-
-        AchievementDef("upgrade_5", "Incremental Progress", "Buy 5 research upgrades") { it.upgrades.size >= 5 },
-        AchievementDef("upgrade_20", "State of the Art", "Buy 20 research upgrades") { it.upgrades.size >= 20 },
-        AchievementDef("upgrade_all", "Nothing Left to Ablate", "Buy every research upgrade") {
-            it.upgrades.size >= Upgrades.all.size
+        AchievementDef("manager_all", "Lights-Out Lab", "Automate every kind of compute", Generators.size.toDouble()) { s ->
+            s.generators.count { it.automated }.toDouble()
         },
 
-        AchievementDef("prestige_1", "Model Card", "Ship your first model") { it.prestiges >= 1 },
-        AchievementDef("prestige_5", "Release Cadence", "Ship 5 models") { it.prestiges >= 5 },
+        AchievementDef("upgrade_5", "Incremental Progress", "Buy 5 research upgrades", 5.0) { it.upgrades.size.toDouble() },
+        AchievementDef("upgrade_20", "State of the Art", "Buy 20 research upgrades", 20.0) { it.upgrades.size.toDouble() },
+        AchievementDef("upgrade_all", "Nothing Left to Ablate", "Buy every research upgrade", Upgrades.all.size.toDouble()) {
+            it.upgrades.size.toDouble()
+        },
 
-        AchievementDef("event_1", "Going Viral", "Catch a viral moment") { it.eventsCaught >= 1 },
-        AchievementDef("event_10", "Hype Surfer", "Catch 10 viral moments") { it.eventsCaught >= 10 },
+        AchievementDef("prestige_1", "Model Card", "Ship your first model", 1.0) { it.prestiges.toDouble() },
+        AchievementDef("prestige_5", "Release Cadence", "Ship 5 models", 5.0) { it.prestiges.toDouble() },
 
-        AchievementDef("all_25", "Vertical Integration", "Own 25 of every kind of compute", everyGenerator(25)),
-        AchievementDef("all_100", "Compute Overhang", "Own 100 of every kind of compute", everyGenerator(100)),
+        AchievementDef("event_1", "Going Viral", "Catch a viral moment", 1.0) { it.eventsCaught.toDouble() },
+        AchievementDef("event_10", "Hype Surfer", "Catch 10 viral moments", 10.0) { it.eventsCaught.toDouble() },
 
-        AchievementDef("play_1h", "Long Training Run", "Play for one hour") { it.playSeconds >= 3_600 },
+        AchievementDef("goal_10", "Goal Getter", "Complete 10 goals", 10.0) { it.goalsCompleted.toDouble() },
+        AchievementDef("goal_50", "OKRs Exceeded", "Complete 50 goals", 50.0) { it.goalsCompleted.toDouble() },
+
+        def("all_25", "Vertical Integration", "Own 25 of every kind of compute", everyGenerator(25)),
+        def("all_100", "Compute Overhang", "Own 100 of every kind of compute", everyGenerator(100)),
+
+        AchievementDef("play_1h", "Long Training Run", "Play for one hour", 3_600.0) { it.playSeconds },
+    )
+}
+
+/** One line of story for the first time each kind of compute is built. Index matches [Generators]. */
+object Story {
+    val tierUnlocked: List<String> = listOf(
+        "",
+        "Your first real GPU. The fans spin up, the lights dim, and the cat detector is 97% sure the dog is a cat.",
+        "A whole rack of servers. You name each one after a famous mathematician. They all crash at once anyway.",
+        "Thousands of GPUs on one network. The chatbot has already learned to open every answer with an apology.",
+        "A data hall the size of a football pitch. The power company now sends you a fruit basket every month.",
+        "A hyperscale campus. The local paper calls it \"the humming\". Your model writes better press releases than you do.",
+        "You make your own chips now. Cleanroom suits are mandatory; dancing in them is optional but encouraged.",
+        "A star in a jar powers the training runs. The electricity bill is finally a rounding error.",
+        "Compute in orbit: free cooling, endless sunlight, and a two-second ping to the office.",
+        "A swarm of mirrors wraps the sun. Your model politely asks what it should do with the rest of the galaxy.",
     )
 }
 
@@ -201,4 +246,9 @@ object Balance {
     /** A compute grant pays out this many seconds of the whole lab's output. */
     const val GRANT_SECONDS = 90.0
     const val GRANT_MINIMUM = 25.0
+
+    /** How many goals are on offer at once. */
+    const val GOAL_SLOTS = 3
+    /** The smallest reward a goal pays, so early goals still feel worth claiming. */
+    const val GOAL_REWARD_MINIMUM = 50.0
 }

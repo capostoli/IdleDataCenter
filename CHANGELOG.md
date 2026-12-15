@@ -51,3 +51,22 @@ emulator before it was committed.
     lab-like voice. Credited in More → Settings and the README.
 18. **One banner per burst.** Unlocking several achievements at once shows one banner listing them
     instead of queueing six that covered the Ship button for half a minute.
+
+## Round 3: goals, news and story
+
+19. **Goals.** Three short objectives sit at the top of the Lab, each with a reward worth some
+    seconds of the lab's full output. A new lab starts with three that teach the basics (own 10
+    laptops, build a workstation, hire your first team member); after that they are drawn from
+    what you can do next: build the next tier, reach a speed milestone, hire, research, collect,
+    tap, catch a viral moment. A claimed goal is replaced in the same slot, measured from after
+    its reward, so it never arrives already done. The simulator claims goals too: the first
+    worthwhile ship moves from about 30 to about 23 minutes.
+20. **News ticker.** 70 satirical headlines about running an AI lab scroll under the income line.
+    New ones unlock as the lab grows and after you ship, and the ticker favours lines about the
+    hardware you just built.
+21. **Story beats.** The first time you build each kind of compute, a short line of story plays.
+22. **One-time tips.** Bulk buying, hiring, research and shipping each get a single pointer the
+    first moment they matter, naming the tab to open.
+23. **Achievement progress.** Locked achievements show a progress bar (log scale for parameter
+    totals). Two new achievements for completing goals.
+24. **Banners that fit.** Tips and story lines stay up longer and wrap to three lines.

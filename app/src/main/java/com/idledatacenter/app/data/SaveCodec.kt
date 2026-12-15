@@ -4,6 +4,8 @@ import com.idledatacenter.app.game.Achievements
 import com.idledatacenter.app.game.BoostType
 import com.idledatacenter.app.game.BuyMode
 import com.idledatacenter.app.game.GameState
+import com.idledatacenter.app.game.Goal
+import com.idledatacenter.app.game.GoalKind
 import com.idledatacenter.app.game.Upgrades
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,6 +36,21 @@ object SaveCodec {
         root.put("generators", gens)
         root.put("upgrades", JSONArray(state.upgrades.toList()))
         root.put("achievements", JSONArray(state.achievements.toList()))
+
+        val goals = JSONArray()
+        for (goal in state.goals) {
+            goals.put(
+                JSONObject()
+                    .put("kind", goal.kind.name)
+                    .put("index", goal.index)
+                    .put("start", finite(goal.start))
+                    .put("target", finite(goal.target)),
+            )
+        }
+        root.put("goals", goals)
+        root.put("goalsCompleted", state.goalsCompleted)
+        root.put("highestTierEver", state.highestTierEver)
+        root.put("tipsShown", JSONArray(state.tipsShown.toList()))
 
         root.put("taps", state.taps)
         root.put("runsCompleted", finite(state.runsCompleted))
@@ -90,6 +107,25 @@ object SaveCodec {
                 val id = arr.optString(i)
                 if (id in knownAchievements) state.achievements.add(id)
             }
+        }
+
+        root.optJSONArray("goals")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val kind = GoalKind.entries.firstOrNull { it.name == obj.optString("kind") } ?: continue
+                val index = obj.optInt("index", -1)
+                val needsCompute = kind == GoalKind.OWN || kind == GoalKind.HIRE
+                if (needsCompute && index !in state.generators.indices) continue
+                state.goals += Goal(kind, index, obj.optDouble("start", 0.0).sane(), obj.optDouble("target", 1.0).sane())
+            }
+        }
+        state.goalsCompleted = root.optInt("goalsCompleted", 0).coerceAtLeast(0)
+        state.highestTierEver = root.optInt("highestTierEver", -1).let { saved ->
+            // Saves from before this field: the best we know is what is built now.
+            if (saved < 0) state.generators.indexOfLast { it.owned > 0 } else saved
+        }.coerceIn(0, state.generators.size - 1)
+        root.optJSONArray("tipsShown")?.let { arr ->
+            for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotEmpty() }?.let(state.tipsShown::add)
         }
 
         state.taps = root.optLong("taps", 0L).coerceAtLeast(0L)

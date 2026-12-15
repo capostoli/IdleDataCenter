@@ -83,6 +83,21 @@ data class AchievementUi(
     val name: String,
     val description: String,
     val unlocked: Boolean,
+    /** 0..1 toward unlocking. */
+    val progress: Float,
+)
+
+/** One goal in the Lab's goal card. */
+@Immutable
+data class GoalUi(
+    val slot: Int,
+    val icon: String,
+    val text: String,
+    val fraction: Float,
+    /** "12 / 25", shown while the goal is in progress. */
+    val progressLabel: String,
+    val done: Boolean,
+    val rewardLabel: String,
 )
 
 @Immutable
@@ -115,6 +130,7 @@ data class UiState(
     val buyMode: BuyMode,
     val showBuyMode: Boolean,
     val labBonus: LabBonusUi?,
+    val goals: List<GoalUi>,
     val generators: List<GeneratorUi>,
     val hiddenGenerators: Int,
     val upgrades: List<UpgradeUi>,
@@ -143,7 +159,7 @@ data class OfflineReport(
     val capped: Boolean,
 )
 
-enum class BannerTone { ACHIEVEMENT, BONUS, RELEASE }
+enum class BannerTone { ACHIEVEMENT, BONUS, RELEASE, TIP, STORY }
 
 /** A short notice that slides in at the bottom of the screen. */
 @Immutable
@@ -153,6 +169,8 @@ data class Banner(
     val title: String,
     val detail: String,
     val tone: BannerTone,
+    /** How long it stays up; tips and story lines need time to read. */
+    val seconds: Double,
 )
 
 /** A "+1.2K" that floats up from a run bar when it pays out. */

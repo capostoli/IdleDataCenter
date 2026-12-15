@@ -24,7 +24,12 @@ class BalanceSimulation(
 
     init {
         state.buyMode = BuyMode.X1
+        engine.goals.refill()
     }
+
+    /** Parameters this player has collected from goals, for the report. */
+    var goalRewards = 0.0
+        private set
 
     fun note(key: String, text: String) {
         if (seen.add(key)) log += "${Fmt.duration(time).padStart(8)}  $text"
@@ -59,7 +64,13 @@ class BalanceSimulation(
     private companion object {
         const val REACTION_SECONDS = 0.8
         const val SECONDS_PER_EXTRA_BAR = 0.9
+        const val VIRAL_EVERY_SECONDS = 150.0
     }
+
+    private var tapCredit = 0.0
+
+    /** Whether this player claims goals. */
+    var claimGoals = true
 
     private data class Option(val label: String, val cost: Double, val gain: Double, val buy: () -> Boolean)
 
@@ -101,6 +112,16 @@ class BalanceSimulation(
         while (time < end && !stop()) {
             val income = effectiveIncome()
             engine.grant(income * step)
+            // The things a real player does that the income model leaves out, so goals that
+            // count them do not stall: tapping, and catching a viral moment now and then.
+            if (manualCount() > 0) {
+                tapCredit += tapsPerSecond * step
+                while (tapCredit >= 1.0) {
+                    state.taps++
+                    tapCredit -= 1.0
+                }
+            }
+            if ((time / VIRAL_EVERY_SECONDS).toInt() != ((time + step) / VIRAL_EVERY_SECONDS).toInt()) state.eventsCaught++
             time += step
             decideTimer += step
             if (decideTimer >= 0.5) {
@@ -112,6 +133,15 @@ class BalanceSimulation(
     }
 
     private fun decide() {
+        if (claimGoals) {
+            for (slot in state.goals.indices.reversed()) {
+                val reward = engine.claimGoal(slot)
+                if (reward > 0.0) {
+                    goalRewards += reward
+                    note("goal${state.goalsCompleted}", "goal claimed (+${Fmt.number(reward)})")
+                }
+            }
+        }
         repeat(50) {
             val income = max(effectiveIncome(), 1e-9)
             val best = options()
