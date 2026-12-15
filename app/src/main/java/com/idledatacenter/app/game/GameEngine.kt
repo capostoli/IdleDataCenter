@@ -132,6 +132,11 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
     /** How many units the buy button would purchase in the current buy mode. */
     fun purchaseCount(index: Int): Int = when (state.buyMode) {
         BuyMode.MAX -> max(1, maxAffordable(index))
+        // Up to the next speed milestone; a kind of compute not built yet starts with one.
+        BuyMode.NEXT -> {
+            val owned = state.generators[index].owned
+            if (owned == 0) 1 else (nextMilestone(owned)?.minus(owned) ?: 1)
+        }
         else -> state.buyMode.count
     }
 
@@ -174,10 +179,38 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
 
     fun buyUpgrade(id: String): Boolean {
         val def = Upgrades.byId[id] ?: return false
-        if (id in state.upgrades || !canAfford(def.cost)) return false
+        if (id in state.upgrades || !canAfford(def.cost) || !researchVisible(def)) return false
         state.params -= def.cost
         state.upgrades.add(id)
         return true
+    }
+
+    /** Research shows up once the compute it boosts is built; lab-wide research always does. */
+    fun researchVisible(def: UpgradeDef): Boolean =
+        def.generator == UpgradeDef.ALL || state.generators[def.generator].owned > 0
+
+    /** Buys every affordable piece of research, cheapest first. Returns how many were bought. */
+    fun buyAllResearch(): Int {
+        var bought = 0
+        for (def in Upgrades.all) { // sorted by cost
+            if (def.id in state.upgrades || !researchVisible(def)) continue
+            if (!canAfford(def.cost)) break
+            if (buyUpgrade(def.id)) bought++
+        }
+        return bought
+    }
+
+    /** Hires every affordable team member, cheapest first. Returns how many were hired. */
+    fun hireAll(): Int {
+        var hired = 0
+        while (true) {
+            val next = state.generators.indices
+                .filter { state.generators[it].owned > 0 && !state.generators[it].automated }
+                .minByOrNull { managerCost(it) } ?: break
+            if (!hireManager(next)) break
+            hired++
+        }
+        return hired
     }
 
     // ---------------------------------------------------------------- simulation
@@ -200,6 +233,7 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
     fun tick(dt: Double) {
         if (dt <= 0.0) return
         state.playSeconds += dt
+        state.runSeconds += dt
 
         if (state.boost != null) {
             state.boostRemaining -= dt
@@ -321,7 +355,7 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
 
     /** The cheapest research the lab could buy, affordable or not. */
     private fun cheapestOpenResearch(): UpgradeDef? = Upgrades.all.firstOrNull { def ->
-        def.id !in state.upgrades && (def.generator == UpgradeDef.ALL || state.generators[def.generator].owned > 0)
+        def.id !in state.upgrades && researchVisible(def)
     }
 
     private fun talentPoach(index: Int): EventOutcome {
@@ -388,6 +422,7 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
         state.citations += gained
         state.citationsClaimed += gained
         state.prestiges++
+        if (state.fastestShip <= 0.0 || state.runSeconds < state.fastestShip) state.fastestShip = state.runSeconds
         resetLab(keepTeam = perkLevel(Perks.RETENTION) > 0)
         return gained
     }
@@ -438,6 +473,7 @@ class GameEngine(val state: GameState, private val random: Random = Random.Defau
     private fun resetLab(keepTeam: Boolean) {
         state.params = 0.0
         state.runEarnings = 0.0
+        state.runSeconds = 0.0
         for (gen in state.generators) {
             gen.owned = 0
             gen.progress = 0.0

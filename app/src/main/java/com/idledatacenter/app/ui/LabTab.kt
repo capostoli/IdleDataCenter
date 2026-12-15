@@ -220,6 +220,8 @@ private fun GeneratorCard(
                     detail = generator.costLabel,
                     enabled = generator.canBuy,
                     onClick = { onBuy(generator.index) },
+                    eta = generator.etaLabel,
+                    repeatOnHold = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

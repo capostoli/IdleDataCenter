@@ -97,6 +97,34 @@ class GoalBook(private val engine: GameEngine, private val random: Random) {
         return reward
     }
 
+    /**
+     * Whether a goal can still be finished in this lab. Tapping goals need compute that is run by
+     * hand; once the whole team is hired there is nothing left to tap, and the slot would sit
+     * there until the next ship.
+     */
+    fun isPossible(goal: Goal): Boolean = when (goal.kind) {
+        GoalKind.TAPS -> state.generators.any { it.owned > 0 && !it.automated }
+        else -> true
+    }
+
+    /** Swaps out goals that can no longer be finished. Returns true if any were replaced. */
+    fun retireImpossible(): Boolean {
+        var changed = false
+        var slot = 0
+        while (slot < state.goals.size) {
+            val goal = state.goals[slot]
+            if (isDone(goal) || isPossible(goal)) {
+                slot++
+                continue
+            }
+            changed = true
+            val others = state.goals.filterIndexed { i, _ -> i != slot }
+            val next = pick(others)
+            if (next == null) state.goals.removeAt(slot) else state.goals[slot++] = next
+        }
+        return changed
+    }
+
     /** Throws out every goal and draws a fresh set. Used when a new lab starts. */
     fun reset() {
         state.goals.clear()
@@ -107,7 +135,7 @@ class GoalBook(private val engine: GameEngine, private val random: Random) {
     private fun pick(existing: List<Goal>): Goal? {
         val options = ArrayList<Pair<Goal, Int>>()
         fun offer(goal: Goal, weight: Int) {
-            if (existing.none { it.sameAs(goal) } && !isDone(goal)) options += goal to weight
+            if (existing.none { it.sameAs(goal) } && !isDone(goal) && isPossible(goal)) options += goal to weight
         }
 
         val gens = state.generators

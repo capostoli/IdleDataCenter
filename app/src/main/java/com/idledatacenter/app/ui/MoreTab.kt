@@ -30,7 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.MaterialTheme
 import com.idledatacenter.app.ui.theme.Palette
+import com.idledatacenter.app.ui.theme.tabular
 
 private enum class MoreSection(val label: String) {
     ACHIEVEMENTS("Achievements"),
@@ -92,6 +94,38 @@ fun MoreTab(
                 item(key = "stats") {
                     Panel {
                         for (row in ui.stats) FactRow(row.label, row.value)
+                    }
+                }
+                item(key = "shares") {
+                    Panel {
+                        Text("Who earns it", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(
+                            text = "Each kind of compute's share of what the lab makes right now.",
+                            color = Palette.TextDim,
+                            fontSize = 12.sp,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        if (ui.incomeShares.isEmpty()) {
+                            Text("Nothing is training yet.", color = Palette.TextDim, fontSize = 13.sp)
+                        }
+                        for (share in ui.incomeShares) ShareRow(share)
+                    }
+                }
+                item(key = "multipliers") {
+                    Panel {
+                        Text("What multiplies it", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(
+                            text = "Bonuses that apply to every kind of compute. Research and speed " +
+                                "milestones for one kind are on its card.",
+                            color = Palette.TextDim,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        if (ui.multipliers.isEmpty()) {
+                            Text("No lab-wide bonuses yet.", color = Palette.TextDim, fontSize = 13.sp)
+                        }
+                        for (row in ui.multipliers) FactRow(row.label, row.value, Palette.Teal)
                     }
                 }
             }
@@ -213,8 +247,12 @@ fun MoreTab(
                     }
                 }
                 item(key = "about") {
+                    val version = remember(context) {
+                        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+                            .getOrNull() ?: ""
+                    }
                     Text(
-                        text = "Idle Data Center 1.0.0",
+                        text = "Idle Data Center $version",
                         color = Palette.TextDim,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
@@ -291,6 +329,33 @@ private fun AchievementRow(achievement: AchievementUi) {
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ShareRow(share: ShareUi) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+    ) {
+        TierArt(share.index, 26.dp)
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row {
+                Text(share.name, color = Palette.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(
+                    share.label,
+                    color = Palette.Teal,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                )
+            }
+            Spacer(Modifier.height(3.dp))
+            ThinBar(fraction = share.fraction, color = Palette.Teal, modifier = Modifier.fillMaxWidth())
         }
     }
 }

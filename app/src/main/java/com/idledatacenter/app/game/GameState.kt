@@ -4,6 +4,8 @@ enum class BuyMode(val label: String, val count: Int) {
     X1("×1", 1),
     X10("×10", 10),
     X100("×100", 100),
+    /** Up to the next speed milestone. */
+    NEXT("NEXT", 0),
     MAX("MAX", 0),
 }
 
@@ -73,6 +75,10 @@ class GameState {
     var prestiges = 0
     var eventsCaught = 0
     var playSeconds = 0.0
+    /** Play time in this lab, since the last ship or paradigm shift. */
+    var runSeconds = 0.0
+    /** Quickest lab-to-ship time so far, or 0 before the first ship. */
+    var fastestShip = 0.0
     var bestIncome = 0.0
 
     var boost: BoostType? = null

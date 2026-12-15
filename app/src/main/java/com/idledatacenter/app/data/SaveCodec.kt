@@ -66,6 +66,8 @@ object SaveCodec {
         root.put("prestiges", state.prestiges)
         root.put("eventsCaught", state.eventsCaught)
         root.put("playSeconds", finite(state.playSeconds))
+        root.put("runSeconds", finite(state.runSeconds))
+        root.put("fastestShip", finite(state.fastestShip))
         root.put("bestIncome", finite(state.bestIncome))
 
         root.put("boost", state.boost?.name ?: "")
@@ -157,6 +159,8 @@ object SaveCodec {
         state.prestiges = root.optInt("prestiges", 0).coerceAtLeast(0)
         state.eventsCaught = root.optInt("eventsCaught", 0).coerceAtLeast(0)
         state.playSeconds = root.optDouble("playSeconds", 0.0).sane()
+        state.runSeconds = root.optDouble("runSeconds", 0.0).sane()
+        state.fastestShip = root.optDouble("fastestShip", 0.0).sane()
         state.bestIncome = root.optDouble("bestIncome", 0.0).sane()
 
         state.boost = BoostType.entries.firstOrNull { it.name == root.optString("boost") }

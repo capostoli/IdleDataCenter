@@ -16,7 +16,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -87,7 +98,10 @@ fun ReleaseTab(ui: UiState, onShip: () -> Unit, onBuyPerk: (String) -> Unit) {
                     if (prestige.recommended) Palette.Teal else Palette.Text,
                 )
                 FactRow(prestige.lifetimeTitle, prestige.lifetimeLabel, Palette.Text)
+                FactRow("This lab", prestige.runTimeLabel, Palette.Text)
+                prestige.paceLabel?.let { FactRow("Citation pace", it, Palette.Text) }
                 FactRow("Models shipped", prestige.modelsShipped.toString(), Palette.Text)
+                prestige.fastestLabel?.let { FactRow("Quickest ship", it, Palette.Text) }
                 Spacer(Modifier.height(10.dp))
                 ThinBar(
                     fraction = prestige.progress,
@@ -119,6 +133,17 @@ fun ReleaseTab(ui: UiState, onShip: () -> Unit, onBuyPerk: (String) -> Unit) {
         }
 
         item(key = "ship") {
+            // Breathes and glows once shipping would at least double output.
+            val glow = if (prestige.recommended) {
+                rememberInfiniteTransition(label = "shipGlow").animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
+                    label = "shipGlowT",
+                )
+            } else {
+                remember { mutableFloatStateOf(0f) }
+            }
             ActionButton(
                 title = if (prestige.canShip) "🚀  Ship the model" else "Collect more parameters to earn a citation",
                 detail = if (prestige.canShip) "+${prestige.pendingLabel}" else null,
@@ -126,7 +151,21 @@ fun ReleaseTab(ui: UiState, onShip: () -> Unit, onBuyPerk: (String) -> Unit) {
                 accent = Palette.Violet,
                 minHeight = 52.dp,
                 onClick = { confirming = true },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        val g = glow.value
+                        if (g > 0f) {
+                            val spread = 3.dp.toPx() + g * 5.dp.toPx()
+                            drawRoundRect(
+                                color = Palette.Violet.copy(alpha = 0.18f + 0.3f * g),
+                                topLeft = Offset(-spread, -spread),
+                                size = Size(size.width + spread * 2, size.height + spread * 2),
+                                cornerRadius = CornerRadius(10.dp.toPx() + spread),
+                                style = Stroke(width = 2.dp.toPx()),
+                            )
+                        }
+                    },
             )
         }
 

@@ -10,17 +10,20 @@ import androidx.compose.ui.unit.dp
 
 /** Team members automate a kind of compute so it trains without being tapped, even offline. */
 @Composable
-fun TeamTab(ui: UiState, onHire: (Int) -> Unit) {
+fun TeamTab(ui: UiState, onHire: (Int) -> Unit, onHireAll: () -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = ListPadding,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "title") {
-            SectionTitle(
+            SectionHeader(
                 title = "Team",
                 subtitle = "Hire someone to keep a kind of compute training on its own, " +
                     "even while the game is closed.",
+                actionLabel = "Hire all",
+                actionCount = ui.teamAffordable,
+                onAction = onHireAll,
             )
         }
 
@@ -35,6 +38,7 @@ fun TeamTab(ui: UiState, onHire: (Int) -> Unit) {
                 enabled = manager.affordable,
                 done = manager.hired,
                 onClick = { onHire(manager.index) },
+                eta = manager.etaLabel,
             )
         }
     }

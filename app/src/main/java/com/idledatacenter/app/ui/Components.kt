@@ -20,6 +20,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -109,12 +115,36 @@ fun ActionButton(
     detail: String? = null,
     accent: Color = Palette.Amber,
     minHeight: Dp = 40.dp,
+    /** "45s": shown dimly beside the title while the player waits to afford it. */
+    eta: String? = null,
+    /** Keep firing [onClick], faster and faster, while the button is held down. */
+    repeatOnHold: Boolean = false,
 ) {
     val content = if (enabled) Palette.TextOnAccent else Palette.TextDim
     // A quick squish while pressed makes every purchase feel physical.
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val press by animateFloatAsState(if (pressed) 0.95f else 1f, spring(stiffness = Spring.StiffnessHigh), label = "press")
+    val click = hapticClick(onClick)
+    val latestClick by rememberUpdatedState(click)
+    var holding by remember { mutableStateOf(false) }
+    if (repeatOnHold) {
+        // A long press starts the repeat; letting go (or running out of money, which disables
+        // the button and cancels the press) stops it.
+        LaunchedEffect(holding, pressed) {
+            if (!holding) return@LaunchedEffect
+            if (!pressed) {
+                holding = false
+                return@LaunchedEffect
+            }
+            var wait = 240L
+            while (true) {
+                latestClick()
+                delay(wait)
+                wait = (wait * 0.82).toLong().coerceAtLeast(55L)
+            }
+        }
+    }
     Row(
         modifier = modifier
             .graphicsLayer {
@@ -130,16 +160,30 @@ fun ActionButton(
                     Brush.verticalGradient(listOf(Palette.Disabled, Palette.Disabled))
                 },
             )
-            .clickable(
-                interactionSource = interaction,
-                indication = ripple(color = Color.White),
-                enabled = enabled,
-                role = Role.Button,
-                onClick = hapticClick(onClick),
+            .then(
+                if (repeatOnHold) {
+                    Modifier.combinedClickable(
+                        interactionSource = interaction,
+                        indication = ripple(color = Color.White),
+                        enabled = enabled,
+                        role = Role.Button,
+                        hapticFeedbackEnabled = false,
+                        onLongClick = { holding = true },
+                        onClick = click,
+                    )
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = ripple(color = Color.White),
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = click,
+                    )
+                },
             )
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (detail == null) Arrangement.Center else Arrangement.SpaceBetween,
+        horizontalArrangement = if (detail == null) Arrangement.Center else Arrangement.Start,
     ) {
         Text(
             text = title,
@@ -148,7 +192,18 @@ fun ActionButton(
             fontSize = 14.sp,
             maxLines = 1,
         )
+        if (eta != null && !enabled) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "in $eta",
+                color = content.copy(alpha = 0.75f),
+                fontSize = 11.sp,
+                maxLines = 1,
+                style = MaterialTheme.typography.labelSmall.tabular(),
+            )
+        }
         if (detail != null) {
+            Spacer(Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             Text(
                 text = detail,

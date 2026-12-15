@@ -26,6 +26,8 @@ data class GeneratorUi(
     val canBuy: Boolean,
     val milestoneFraction: Float,
     val milestoneLabel: String,
+    /** "45s": how long until the lab can afford the next purchase, or null. */
+    val etaLabel: String? = null,
 )
 
 @Immutable
@@ -38,6 +40,7 @@ data class UpgradeUi(
     val effect: String,
     val costLabel: String,
     val affordable: Boolean,
+    val etaLabel: String? = null,
 )
 
 @Immutable
@@ -50,6 +53,7 @@ data class ManagerUi(
     val costLabel: String,
     val affordable: Boolean,
     val hired: Boolean,
+    val etaLabel: String? = null,
 )
 
 @Immutable
@@ -72,6 +76,12 @@ data class PrestigeUi(
     val recommended: Boolean,
     /** "12 insights: every ship earns +60% citations", or null before the first paradigm shift. */
     val insightsLabel: String?,
+    /** How long this lab has been running. */
+    val runTimeLabel: String,
+    /** "120 / hour": citations earned per hour of this lab, or null early on. */
+    val paceLabel: String?,
+    /** Quickest ship so far, or null before the first. */
+    val fastestLabel: String?,
 )
 
 /** A permanent perk in the Release tab, bought with citations. */
@@ -127,6 +137,10 @@ data class GoalUi(
 @Immutable
 data class StatRow(val label: String, val value: String)
 
+/** One kind of compute's share of the lab's output, for the Stats breakdown. */
+@Immutable
+data class ShareUi(val index: Int, val name: String, val fraction: Float, val label: String)
+
 @Immutable
 data class SettingsUi(
     val soundOn: Boolean,
@@ -160,6 +174,10 @@ data class UiState(
     val upgrades: List<UpgradeUi>,
     val upgradesOwned: Int,
     val upgradesTotal: Int,
+    /** How many pieces of research the lab can afford right now. */
+    val researchAffordable: Int,
+    /** How many team members the lab can afford right now. */
+    val teamAffordable: Int,
     val managers: List<ManagerUi>,
     val prestige: PrestigeUi,
     val perks: List<PerkUi>,
@@ -169,6 +187,10 @@ data class UiState(
     val achievementsUnlocked: Int,
     val achievementBonusLabel: String,
     val stats: List<StatRow>,
+    /** What multiplies the lab's output, biggest first. */
+    val multipliers: List<StatRow>,
+    /** Each kind of compute's share of output. */
+    val incomeShares: List<ShareUi>,
     val settings: SettingsUi,
     val boost: BoostUi?,
     val eventVisible: Boolean,

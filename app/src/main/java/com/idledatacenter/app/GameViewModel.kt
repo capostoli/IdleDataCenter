@@ -49,6 +49,7 @@ import com.idledatacenter.app.ui.PerkUi
 import com.idledatacenter.app.ui.Popup
 import com.idledatacenter.app.ui.PrestigeUi
 import com.idledatacenter.app.ui.SettingsUi
+import com.idledatacenter.app.ui.ShareUi
 import com.idledatacenter.app.ui.StatRow
 import com.idledatacenter.app.ui.UiState
 import com.idledatacenter.app.ui.UpgradeUi
@@ -215,6 +216,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             checkAchievements()
             checkTips()
             checkDaily()
+            engine.goals.retireImpossible()
         }
         saveTimer += dt
         if (saveTimer >= AUTOSAVE_SECONDS) {
@@ -303,6 +305,28 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             checkAchievements()
             refresh()
         }
+    }
+
+    /** Buys every affordable piece of research, cheapest first. */
+    fun buyAllResearch() {
+        val bought = engine.buyAllResearch()
+        if (bought == 0) return
+        play(Sfx.UPGRADE)
+        saveSoon()
+        if (bought > 1) showBanner("💡", "$bought breakthroughs", "Every affordable piece of research, bought.", BannerTone.BONUS, art = Arts.RESEARCH)
+        checkAchievements()
+        refresh()
+    }
+
+    /** Hires every affordable team member, cheapest first. */
+    fun hireAll() {
+        val hired = engine.hireAll()
+        if (hired == 0) return
+        play(Sfx.UPGRADE)
+        saveSoon()
+        if (hired > 1) showBanner("👥", "$hired new hires", "Their compute now trains on its own.", BannerTone.BONUS)
+        checkAchievements()
+        refresh()
     }
 
     fun claimGoal(slot: Int) {
@@ -573,7 +597,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Offers the daily grant once the opening is over and nothing else is on screen. */
     private fun checkDaily() {
-        if (daily != null || offlineReport != null) return
+        if (daily != null || offlineReport != null || ending != null) return
         if (state.lifetimeEarnings < DAILY_AFTER_EARNED && state.prestiges == 0) return
         val offer = Daily.offer(engine, today()) ?: return
         daily = DailyUi(offer.day, num(offer.parameters), offer.hype)
@@ -601,7 +625,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             showBanner(icon, title, detail, BannerTone.TIP, TIP_SECONDS)
         }
         if (gens[0].owned >= BUY_MODE_SHOWN_AT && state.prestiges == 0) {
-            tip("buy_mode", "🛒", "Buy in bulk", "Tap BUY ×1 in the top corner to switch to ×10, ×100 or MAX.")
+            tip("buy_mode", "🛒", "Buy in bulk", "Tap BUY ×1 (top right) for ×10, ×100, NEXT (to the next speed boost) or MAX. Hold a Buy button to keep buying.")
         }
         if (gens.indices.any { gens[it].owned > 0 && !gens[it].automated && engine.canAfford(engine.managerCost(it)) }) {
             tip("team", "👥", "You can hire help", "Open Team: a team member runs one kind of compute for you, even while the game is closed.", "TEAM")
@@ -635,12 +659,29 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun buildUi(): UiState {
         val gens = state.generators
+        // What the lab is earning right now: automated compute plus anything you have been
+        // tapping in the last few seconds.
+        val rates = DoubleArray(gens.size)
+        var income = 0.0
+        for (i in gens.indices) {
+            if (gens[i].automated || idleSeconds[i] < MANUAL_INCOME_GRACE_SECONDS) {
+                rates[i] = engine.ratePerSecond(i)
+                income += rates[i]
+            }
+        }
+        /** How long until the lab can afford [cost] at today's income, if that is worth saying. */
+        fun eta(cost: Double): String? {
+            if (income <= 0.0 || state.params >= cost) return null
+            val seconds = (cost - state.params) / income
+            return if (seconds > ETA_MAX_SECONDS) null else Fmt.duration(seconds)
+        }
         val highestOwned = gens.indexOfLast { it.owned > 0 }
         val visibleCount = min(Generators.size, highestOwned + 2)
 
         val generatorRows = ArrayList<GeneratorUi>(visibleCount)
         val managerRows = ArrayList<ManagerUi>(visibleCount)
         var teamBadge = false
+        var teamAffordable = 0
 
         for (i in 0 until visibleCount) {
             val def = Generators.all[i]
@@ -678,10 +719,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 milestoneFraction = if (to == null) 1f
                 else ((gen.owned - from).toFloat() / (to - from)).coerceIn(0f, 1f),
                 milestoneLabel = if (to == null) "max speed" else "speed ×2 at $to",
+                etaLabel = eta(cost),
             )
 
             val affordable = owned && !gen.automated && engine.canAfford(engine.managerCost(i))
-            if (affordable) teamBadge = true
+            if (affordable) {
+                teamBadge = true
+                teamAffordable++
+            }
             managerRows += ManagerUi(
                 index = i,
                 name = def.managerName,
@@ -692,17 +737,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 costLabel = num(engine.managerCost(i)),
                 affordable = affordable,
                 hired = gen.automated,
+                etaLabel = if (owned && !gen.automated) eta(engine.managerCost(i)) else null,
             )
         }
 
         val upgradeRows = ArrayList<UpgradeUi>()
         var researchBadge = false
+        var researchAffordable = 0
         for (def in Upgrades.all) {
-            if (def.id in state.upgrades) continue
+            if (def.id in state.upgrades || !engine.researchVisible(def)) continue
             val global = def.generator == UpgradeDef.ALL
-            if (!global && gens[def.generator].owned == 0) continue
             val affordable = engine.canAfford(def.cost)
-            if (affordable) researchBadge = true
+            if (affordable) {
+                researchBadge = true
+                researchAffordable++
+            }
             val times = "×${def.multiplier.toInt()}"
             upgradeRows += UpgradeUi(
                 id = def.id,
@@ -713,6 +762,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 else "${Generators.all[def.generator].name} output $times",
                 costLabel = num(def.cost),
                 affordable = affordable,
+                etaLabel = eta(def.cost),
             )
         }
 
@@ -740,6 +790,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 null
             },
+            runTimeLabel = Fmt.duration(state.runSeconds),
+            paceLabel = if (state.runSeconds >= 60.0 && pending >= 1.0) "${num(pending / state.runSeconds * 3600.0)} / hour" else null,
+            fastestLabel = if (state.fastestShip > 0.0) Fmt.duration(state.fastestShip) else null,
         )
 
         val achievementRows = Achievements.all.map {
@@ -808,18 +861,39 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             StatRow("Research this run", "${state.upgrades.size} / ${Upgrades.all.size}"),
             StatRow("Achievements", "${state.achievements.size} / ${Achievements.all.size}"),
             StatRow("Time played", Fmt.duration(state.playSeconds)),
+            StatRow("This lab", Fmt.duration(state.runSeconds)),
+            StatRow("Quickest ship", if (state.fastestShip > 0.0) Fmt.duration(state.fastestShip) else "—"),
         )
+
+        val multipliers = buildList {
+            if (state.citations > 0) add(StatRow("Citations", multiplierLabel(engine.citationMultiplier())))
+            val peer = engine.perkLevel(Perks.PEER_REVIEW)
+            if (peer > 0) add(StatRow("Peer Review perk", multiplierLabel(Math.pow(2.0, peer.toDouble()))))
+            val labWide = engine.globalMilestonesReached()
+            if (labWide > 0) add(StatRow("Lab-wide bonus", multiplierLabel(Math.pow(2.0, labWide.toDouble()))))
+            val globalResearch = state.upgrades.mapNotNull { Upgrades.byId[it] }
+                .filter { it.generator == UpgradeDef.ALL }
+                .fold(1.0) { acc, def -> acc * def.multiplier }
+            if (globalResearch > 1.0) add(StatRow("Lab-wide research", multiplierLabel(globalResearch)))
+            if (state.achievements.isNotEmpty()) add(StatRow("Achievements", multiplierLabel(engine.achievementMultiplier())))
+            when (state.boost) {
+                BoostType.HYPE -> add(StatRow("Hype Cycle (now)", "×7"))
+                BoostType.OVERCLOCK -> add(StatRow("Overclock (now)", "×3 speed"))
+                null -> Unit
+            }
+        }
+        val incomeShares = if (income <= 0.0) emptyList() else gens.indices
+            .filter { rates[it] > 0.0 }
+            .sortedByDescending { rates[it] }
+            .map { i ->
+                val f = rates[i] / income
+                ShareUi(i, Generators.all[i].name, f.toFloat(), if (f < 0.01) "<1%" else "${Math.round(f * 100)}%")
+            }
 
         val boost = state.boost?.let {
             BoostUi(it.icon, it.title, it.effect, "${ceil(state.boostRemaining).toInt()}s")
         }
 
-        // What the lab is earning right now: automated compute plus anything you have been
-        // tapping in the last few seconds.
-        var income = 0.0
-        for (i in gens.indices) {
-            if (gens[i].automated || idleSeconds[i] < MANUAL_INCOME_GRACE_SECONDS) income += engine.ratePerSecond(i)
-        }
         val lowest = gens.minOf { it.owned }
         val kindsBuilt = gens.count { it.owned > 0 }
         val labBonusTarget = engine.nextMilestone(lowest)
@@ -846,6 +920,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             upgrades = upgradeRows,
             upgradesOwned = state.upgrades.size,
             upgradesTotal = Upgrades.all.size,
+            researchAffordable = researchAffordable,
+            teamAffordable = teamAffordable,
             managers = managerRows,
             prestige = prestige,
             perks = perkRows,
@@ -854,6 +930,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             achievementsUnlocked = state.achievements.size,
             achievementBonusLabel = Fmt.percent(state.achievements.size * Balance.ACHIEVEMENT_BONUS),
             stats = stats,
+            multipliers = multipliers,
+            incomeShares = incomeShares,
             settings = SettingsUi(state.soundOn, state.hapticsOn, state.scientific),
             boost = boost,
             eventVisible = state.eventActive,
@@ -885,6 +963,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val UI_REFRESH_SECONDS = 0.1
+        /** Waits longer than this are not worth a countdown on a button. */
+        const val ETA_MAX_SECONDS = 7 * 24 * 3600.0
         const val POPUP_INTERVAL_SECONDS = 0.9
         const val MAX_POPUPS = 3
         /** A manual run that ended this recently still counts toward the income readout. */

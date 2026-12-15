@@ -1,5 +1,6 @@
 package com.idledatacenter.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.slideOutVertically
@@ -118,6 +119,9 @@ fun GameScreen(viewModel: GameViewModel) {
 
     LaunchedEffect(tab) { viewModel.onTabShown(tab.name) }
 
+    // Back from any other tab returns to the Lab; back on the Lab leaves the game as usual.
+    BackHandler(enabled = tab != Tab.LAB) { tab = Tab.LAB }
+
     // The game loop: one engine step per display frame.
     LaunchedEffect(viewModel) {
         var last = 0L
@@ -170,8 +174,8 @@ fun GameScreen(viewModel: GameViewModel) {
                             onTrainFinal = viewModel::trainSuperintelligence,
                             onShiftParadigm = { confirmingShift = true },
                         )
-                        Tab.RESEARCH -> ResearchTab(ui, onBuy = viewModel::buyUpgrade)
-                        Tab.TEAM -> TeamTab(ui, onHire = viewModel::hireManager)
+                        Tab.RESEARCH -> ResearchTab(ui, onBuy = viewModel::buyUpgrade, onBuyAll = viewModel::buyAllResearch)
+                        Tab.TEAM -> TeamTab(ui, onHire = viewModel::hireManager, onHireAll = viewModel::hireAll)
                         Tab.RELEASE -> ReleaseTab(ui, onShip = viewModel::shipModel, onBuyPerk = viewModel::buyPerk)
                         Tab.MORE -> MoreTab(
                             ui = ui,
@@ -213,8 +217,10 @@ fun GameScreen(viewModel: GameViewModel) {
         viewModel.offlineReport?.let { report ->
             OfflineDialog(report, onDismiss = viewModel::dismissOfflineReport)
         }
-        viewModel.daily?.let { daily ->
-            DailyDialog(daily, onCollect = viewModel::claimDaily)
+        // The daily grant waits its turn behind any other dialog rather than stacking on top.
+        val dailyOffer = viewModel.daily
+        if (dailyOffer != null && viewModel.offlineReport == null && viewModel.ending == null && !confirmingShift) {
+            DailyDialog(dailyOffer, onCollect = viewModel::claimDaily)
         }
         viewModel.ending?.let { ending ->
             EndingDialog(

@@ -147,3 +147,30 @@ active play (first ship that doubles output at 27 minutes) and a second paradigm
 Known and left alone: very quick ship chains in the middle of the first paradigm (runs of 2 to 4
 minutes around the 1h45m mark), and the viral-moment bubble can sit over the bottom-right of a
 short list.
+
+## Round 9: fixes and quality of life
+
+43. **Fixed: a tapping goal could get stuck.** "Start 30 runs by hand" stayed on offer after the
+    whole team was hired, when there was nothing left to tap, until the next ship. Goals that can
+    no longer be finished are now swapped for new ones, and are never offered in the first place.
+44. **Fixed: the daily grant could open on top of another dialog** (the ending, the paradigm
+    confirmation, the welcome-back report). It now waits its turn.
+45. **Fixed: the About line always said 1.0.0.** It now reads the installed version (1.1.0).
+46. **Back goes to the Lab** from any other tab instead of closing the game.
+47. **Time to afford.** Buttons you cannot afford yet say how long until you can ("in 45s") at the
+    lab's current income. Research and team rows keep a line under the price for it, so rows never
+    change height.
+48. **Buy all, Hire all.** Research and Team have a button that buys every affordable piece of
+    research, or hires every affordable team member, cheapest first. It is always laid out and
+    greys out when there is nothing to buy, so it never pushes the list down. Research for compute
+    you have not built can no longer be bought by any route.
+49. **Hold to buy.** Holding a Buy button keeps buying, faster and faster, until you let go or run
+    out of parameters.
+50. **NEXT buy mode** buys exactly enough to reach the next speed milestone. The buy chip cycles
+    ×1 → ×10 → ×100 → NEXT → MAX.
+51. **Release tab facts:** how long this lab has run, the citation pace (citations per hour of this
+    lab), and your quickest ship. The Ship button glows and breathes once shipping would double
+    output.
+52. **Where output comes from.** Stats shows each kind of compute's share of income with bars,
+    and every lab-wide multiplier (citations, Peer Review, the lab-wide bonus, research,
+    achievements, an active boost).
